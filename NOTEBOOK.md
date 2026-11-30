@@ -3463,6 +3463,51 @@ restoration filter fitted to each picture: what CDEF would take out is
 mostly gone. On video the 57 bytes outweigh what it gives a predicted
 frame of 500. Not built.
 
+### AV1 taken apart: what each of its tools is worth here
+
+`scripts/analysis/av1tools.mjs` runs libaom as the comparisons do
+(cpu-used 3, GOP 48, crf 36 to 54) and again with one tool off at a
+time. BD-rate of each run against the whole encoder, PSNR-Y, 48 frames:
+what libaom loses without the tool.
+
+                                     clean    noisy   in NVDRV
+    global motion (warp per frame)  +14.9%   +14.2%   an affine model, used only to predict vectors
+    alt-ref frames (hidden ARF)     +10.1%   +11.2%   anchors are filtered but shown
+    seven references, not three      +7.9%    +8.4%   two
+    rectangular partitions           +6.1%    +6.2%   motion blocks split in four only
+    intra tools (CfL, smooth, ...)   +3.9%    +4.0%   43 modes, smooth, recursive filter; no CfL
+    1:4 partitions                   +2.4%    +2.1%   no
+    loop restoration                 +2.1%    +1.9%   yes (restore.c)
+    TPL model                        +0.3%    +1.5%   yes
+    temporal MVs                     +1.0%    +1.0%   yes
+    CDEF                             +0.2%    +0.4%   no, and measured not worth it
+    64-point transform               +0.3%    +0.7%   no (32 at most)
+    warped motion (per block)        +0.4%    -0.1%   no
+    OBMC                             +0.1%    +0.2%   yes
+    inter transform types            +0.1%    +0.3%   yes
+    dual filter, compound masks,
+      wedge, one-sided, inter-intra  within 0.3%       no
+    ARF filtering                    -4.0%    +8.9%   yes (temporal filter on anchors)
+    key frame filtering              -3.7%   +15.2%   yes
+
+The numbers do not add: each is what the rest of AV1 cannot make up
+for. And they are AV1's, not NVDRV's gains. They still say where to
+look. The clean clip pans and zooms, and AV1 warps each reference whole
+(rotation, zoom, shear, per pixel, in 8x8 pieces): 15% of its rate. NVDRV
+fits an affine model per frame and uses it only to predict the vectors;
+each block is still moved whole. Next come the references (AV1 keeps
+seven and loses 8% at three; NVDRV has two), the hidden filtered
+references, and rectangular motion blocks. Masks, compound modes and
+CDEF, which looked like what AV1 has and NVDRV does not, are worth
+almost nothing to AV1 itself on these clips.
+
+How AV1 spends the clean clip at crf 54 (37.5 KB, 38.5 dB), against
+NVDRV at q 20 (56.7 KB, 38.7 dB): a key frame of 25.1 KB (NVDRV's
+intra 32.7); three packets of 2.2 to 2.9 KB, each carrying an ARF about
+fourteen frames ahead (NVDRV: six P frames of 2.1 KB, one every eight);
+27 frames of 172 bytes on average (NVDRV: 41 B frames of 274); and 17
+of 5 bytes, each showing an ARF already decoded.
+
 ## Damaged input
 
 Every test until this point fed the decoders valid files, or valid files
