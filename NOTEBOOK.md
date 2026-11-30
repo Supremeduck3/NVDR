@@ -3508,6 +3508,13 @@ fourteen frames ahead (NVDRV: six P frames of 2.1 KB, one every eight);
 27 frames of 172 bytes on average (NVDRV: 41 B frames of 274); and 17
 of 5 bytes, each showing an ARF already decoded.
 
+NVDRV's anchors spaced as AV1's (`--bframes 15`, an anchor every 16
+frames), against every 8, BD-rate PSNR-Y / PSNR-RGB: +0.9% / -0.6%
+clean, +0.4% / -0.9% noisy; with the B levels closer (0.45), +1.0% /
+0.0% and +0.9% / +0.1%. Level, as it was in format 7: AV1's wide
+spacing pays because its anchors are hidden, filtered and predicted
+from seven references, which NVDRV's are not. The default stays 7.
+
 ## Damaged input
 
 Every test until this point fed the decoders valid files, or valid files
