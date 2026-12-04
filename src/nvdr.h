@@ -9,7 +9,7 @@
  * DCT at the same size it was 6 to 11 dB behind on every sample, and the
  * reason was structural: a flat rectangle cannot hold texture finer than
  * the smallest tile, so the finest level spent most of the file
- * subdividing into grain (see README, "A texture layer, measured"). v9
+ * subdividing into grain (see NOTEBOOK.md, "A texture layer, measured"). v9
  * lives on in reference/nvdr_v9 so the numbers measured with it stay
  * reproducible.
  *
@@ -68,6 +68,10 @@ typedef struct {
 } NvdrImage;
 
 int  nvdr_image_load(NvdrImage* img, const char* path);
+/* The same pixels turned the way EXIF orientation `o` (1 to 8) says they
+ * are seen; what nvdr_image_load() does with the file's own. */
+int  nvdr_image_orient(NvdrImage* img, int o);
+int  nvdr_exif_orientation(const char* path);
 int  nvdr_image_write_ppm(const NvdrImage* img, const char* path);
 int  nvdr_image_write_png(const NvdrImage* img, const char* path);
 /* PNG when the path ends in .png, PPM otherwise. */
@@ -119,6 +123,12 @@ typedef struct {
      * on every mode tried. 2 encodes 2.7 times faster for 0.8% more bytes
      * (the samples, directional): what --fast sets. */
     int   tx_modes;
+    /* Rank a leaf's modes and types on levels rounded with the dead zone
+     * instead of chosen by RDOQ, which then runs only on the finalists
+     * coded in full (try_modes()): 26% faster with --fast for 0.1% more
+     * on PSNR-Y and 0.4% on PSNR-RGB, 35% faster without it for 0.5% and
+     * 0.8%. --fast sets it. */
+    int   fast_rank;
     /* lambda = lambda_k * q^2, the slope the split decision weighs bits
      * against squared error at. */
     float lambda_k;
@@ -163,7 +173,37 @@ typedef struct {
      * of a doubling, -12 to 12; NULL for none. Carried in layer 0 at the
      * start of each tile, flagged in the header. */
     const int8_t* tile_q;
+    /* Restart points: every `slices` rows of tiles start a slice, whose
+     * part of each layer is a stream of its own, coded from the models as
+     * they stood at the start of the picture, with colours predicted
+     * from nothing above the slice's first row. A slice then decodes
+     * without any other, so bytes lost in the middle of a layer cost the
+     * rest of that slice's part of the layer and no more (see SLICES in
+     * nvdr.c, and nvdr_decode_mem_lossy()). 0 (the default) codes each
+     * layer as one stream. The encoder codes slices side by side, one
+     * per core, which is what makes a directional picture quick to
+     * encode: NVDR_SLICES_AUTO picks about sixteen slices of 4 to 16
+     * rows by the picture's height (none under 8 rows). A residual, or a
+     * picture predicted from a base, ignores it. Container v17. */
+    int   slices;
+    /* Start the models from what pictures in general teach instead of
+     * from even odds (PRIORS in nvdr.c): container v19 (v18 held them
+     * more loosely), which a picture
+     * in slices always is. Under 1% smaller on photographs, about 3%
+     * on small files, and what makes slices nearly free. Off by default here, since a sequence rebuilds its
+     * frames' headers as version 16; the still tools turn it on. A
+     * residual, or a picture predicted from a base, ignores it. */
+    int   priors;
+    /* Code a picture of 256 colours or fewer as its colours and an index
+     * per pixel (PALETTE in nvdr_palette.inc, container v20) when that
+     * costs less than the quadtree's picture; lossless. Off by default
+     * here, since a sequence's frames are never one; the still tools
+     * turn it on. Ignored with a residual, a base, a context or steps
+     * per tile. */
+    int   palette;
 } NvdrConfig;
+
+#define NVDR_SLICES_AUTO (-1)
 
 #define NVDR_GRAIN_OFF   0
 #define NVDR_GRAIN_AUTO  1
@@ -192,7 +232,12 @@ NvdrConfig nvdr_default_config(void);
 #define NVDR_MAX_PIXELS  ((size_t)1 << 27)
 
 #define NVDR_MAGIC       "NVDR"
+/* What a container without slices is written as (sequences rebuild
+ * their frames' headers with it), and one with them. */
 #define NVDR_VERSION     16
+#define NVDR_VERSION_SLICES 19          /* slices, priors or both; 18: the priors held more
+                                           loosely, 17: slices from even odds */
+/* 20 is a palette picture: see PALETTE in nvdr_palette.inc. */
 #define NVDR_HEADER_SIZE 32
 #define NVDR_FLAG_RESIDUAL 0x01         /* colours predicted as 128 */
 #define NVDR_FLAG_DEBLOCK  0x02         /* leaf seams filtered after decoding */
@@ -208,8 +253,8 @@ typedef struct {
     uint8_t  max_block, min_block;
     uint16_t q_luma, q_chroma;
     uint8_t  flags;                     /* NVDR_FLAG_* */
-    uint8_t  version;                   /* 16; 15 had no deblocking levels, 14 no half nodes,
-                                           13 also fifteen intra modes */
+    uint8_t  version;                   /* 16, or 19 with slices or priors; 15 had no deblocking levels,
+                                           14 no half nodes, 13 also fifteen intra modes */
     uint8_t  band;
     /* How hard leaf seams are deblocked, luma's and colour's: 8 is the
      * filter as tuned, 0 none, each step an eighth of its thresholds. A
@@ -219,6 +264,11 @@ typedef struct {
     uint8_t  grain_len;                 /* bytes of grain parameters after the header */
     NvdrGrain grain;
     uint16_t restore_len;               /* bytes of restoration parameters after those */
+    /* Container 17: rows of tiles per slice (0, the whole picture), and
+     * the bytes of the slice table after the restoration parameters, the
+     * byte that holds `slice_rows` included (0 before version 17). */
+    uint8_t  slice_rows;
+    uint32_t table_len;
     uint32_t stored_bytes[NVDR_LAYERS];
     /* Filled by the encoder only: leaves of 4, 8, 16 and 32 pixels, and
      * how many of them carry texture. */
@@ -249,8 +299,26 @@ typedef struct {
  */
 int nvdr_decode_mem(const uint8_t* data, size_t size, int max_layer,
                     NvdrImage* out, NvdrHeader* hdr, NvdrDecodeInfo* info);
+/* The bytes of the container at the start of `data`, by its header: the
+ * header, the parameters after it and its three layers. 0 when there is
+ * no header to say. What follows them is not the decoder's (extras.h). */
+size_t nvdr_container_bytes(const uint8_t* data, size_t size);
 int nvdr_decode_file(const char* path, int max_layer,
                      NvdrImage* out, NvdrHeader* hdr, NvdrDecodeInfo* info);
+
+/*
+ * Decode a file some of whose bytes never arrived: `missing` holds `n`
+ * ranges of byte offsets, [missing[2i], missing[2i+1]), whose bytes are
+ * not to be read (whatever `data` holds there), and everything from
+ * `size` on is missing too. Each layer's part of each slice decodes up to
+ * its first missing byte, so a file with slices loses only the slices a
+ * hole falls in, and from the hole on; one without loses the rest of the
+ * layer it falls in. The header, and the grain, restoration and slice
+ * parameters after it, must have arrived. Returns -1 when there is no
+ * picture: no header, or not one tile of colour.
+ */
+int nvdr_decode_mem_lossy(const uint8_t* data, size_t size, const size_t* missing, int n,
+                          int max_layer, NvdrImage* out, NvdrHeader* hdr, NvdrDecodeInfo* info);
 
 /*
  * The fluid context: the adaptive models one container leaves behind,
@@ -263,6 +331,16 @@ typedef struct NvdrContext NvdrContext;
 NvdrContext* nvdr_context_new(void);
 void nvdr_context_free(NvdrContext* ctx);
 void nvdr_context_reset(NvdrContext* ctx);
+/* A context holding the priors (PRIORS in nvdr_models.inc) for
+ * progressive pictures or directional ones, each probability taken as if
+ * `seen` symbols had set it: what a run of containers can start from
+ * instead of even odds. */
+void nvdr_context_prior(NvdrContext* ctx, int directional, int seen);
+/* The same from a table of nvdr_context_prior_count() probabilities in
+ * 256ths, in the order the models are laid out (a sequence's, see
+ * src/seqpriors.h). */
+void nvdr_context_prior_table(NvdrContext* ctx, const uint8_t* table, int seen);
+size_t nvdr_context_prior_count(void);
 /* Bytes a context takes, for a caller that keeps its own storage (a
  * zeroed block that size is an empty context). */
 size_t nvdr_context_size(void);

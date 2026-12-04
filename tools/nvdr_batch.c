@@ -21,6 +21,7 @@
  * and the page's batch mode (server.js, /batch) reads these lines.
  */
 #include "nvdr.h"
+#include "extras.h"
 #include "pngwrap.h"
 
 #include <dirent.h>
@@ -205,9 +206,12 @@ static void usage(const char* a0) {
         "  --jobs N         images coded at once (default: one per core)\n"
         "  --force          code images whose output is already newer than them\n"
         "  --progressive    the layered mode instead of the directional one\n"
+        "  --slices N       a restart point every N rows of tiles, for links that\n"
+        "                   lose packets (0 none, the default; auto by height)\n"
         "  --q N            quantiser step (default 24; smaller is better and larger)\n"
         "  --fast           try the other transform types only on the two cheapest\n"
-        "                   modes of a leaf: 2 to 3 times faster, ~1%% bigger\n"
+        "                   modes of a leaf, ranked without RDOQ: about 3.5 times\n"
+        "                   faster, ~1%% bigger\n"
         "  --grain M        off (default), auto or on, as nvdr_encode's\n"
         "  --chroma M       auto (default), 420 or 444, as nvdr_encode's\n", a0);
 }
@@ -218,6 +222,8 @@ int main(int argc, char** argv) {
     const char* out_root = NULL;
     int deep = 0, force = 0, jobs = 0, as_nvdr = 1, as_png = 0;
     NvdrConfig cfg = nvdr_default_config();
+    cfg.priors = 1;
+    cfg.palette = 1;
     cfg.directional = 1;
     int first = 2;
     if (argc > 2 && argv[2][0] != '-') { out_root = argv[2]; first = 3; }
@@ -226,8 +232,12 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--force")) force = 1;
         else if (!strcmp(argv[i], "--jobs") && i + 1 < argc) jobs = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--progressive")) cfg.directional = 0;
+        else if (!strcmp(argv[i], "--slices") && i + 1 < argc) {
+            const char* v = argv[++i];
+            cfg.slices = !strcmp(v, "auto") ? NVDR_SLICES_AUTO : atoi(v);
+        }
         else if (!strcmp(argv[i], "--q") && i + 1 < argc) cfg.q = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--fast")) cfg.tx_modes = 2;
+        else if (!strcmp(argv[i], "--fast")) { cfg.tx_modes = 2; cfg.fast_rank = 1; }
         else if (!strcmp(argv[i], "--as") && i + 1 < argc) {
             const char* v = argv[++i];
             as_nvdr = !strcmp(v, "nvdr") || !strcmp(v, "both");
@@ -309,9 +319,18 @@ int main(int argc, char** argv) {
             size_t len = 0;
             struct stat st;
             if (stat(in, &st) == 0) ib = (double)st.st_size;
-            if (nvdr_image_load(&img, in) != 0) snprintf(msg, sizeof msg, "ERRO: não consegui ler a imagem");
+            /* With its transparency and colour profile, after the layers (extras.h). */
+            uint8_t* alpha = NULL;
+            if (nvdr_image_load_alpha(&img, &alpha, in) != 0) snprintf(msg, sizeof msg, "ERRO: não consegui ler a imagem");
             else {
-                if (nvdr_encode_mem(&buf, &len, &img, &cfg, NULL) != 0)
+                size_t icc_len = 0;
+                uint8_t* icc = nvdr_icc_read(in, &icc_len);
+                int bad = nvdr_encode_mem(&buf, &len, &img, &cfg, NULL) != 0;
+                if (!bad && alpha) bad = nvdr_alpha_append(&buf, &len, alpha, img.width, img.height, &cfg) != 0;
+                if (!bad && icc) bad = nvdr_extra_append(&buf, &len, NVDR_EXTRA_ICC, icc, icc_len) != 0;
+                free(alpha);
+                free(icc);
+                if (bad)
                     snprintf(msg, sizeof msg, "ERRO: o codificador falhou");
                 else {
                     make_parents(nv);

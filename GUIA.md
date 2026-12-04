@@ -3,16 +3,24 @@
 ## Onde está cada coisa
 
 ```
-src/        o codec: nvdr.c e entropy.c, mais nvdrv.c para sequências
-tools/      quatro CLIs: nvdr_encode/decode (imagem) e nvdrv_encode/decode
-            (sequência)
-public/     o decoder do navegador (nvdr.js) e a página que o usa
-scripts/    o gate de regressão, o crosscheck C×JS, e análises
-samples/    as imagens em que todo número do README foi medido
+src/        o codec: nvdr.c (imagem; em partes, nvdr_*.inc, que ele inclui),
+            nvdrv.c (sequência), nvda.c (álbum), entropy.c, grain.c,
+            restore.c, mc.c, pngwrap.c, extras.c (alfa e perfil de cor)
+tools/      os CLIs (nvdr_encode/decode, nvdrv_encode/decode, nvdr_album,
+            nvdr_png, nvdr_batch) e o envio por UDP (nvdr_send/recv.mjs)
+public/     os decoders do navegador, o elemento <nvdr-img> e a página
+wasm/       o decoder C compilado para o navegador
+scripts/    o gate de regressão, os crosschecks (C × WebAssembly), o fuzzer, análises
+samples/    as imagens em que todo número do NOTEBOOK.md foi medido
 vendor/     stb_image.h, o único código de terceiros
-reference/  dois módulos guardados de um pipeline removido; não compilam
-            no build
+reference/  o codec v9 e dois módulos de um pipeline removido; não
+            compilam no build
 ```
+
+Os documentos: `PROJETO.md` explica o projeto parte por parte (comece
+por ele), `README.md` é o resumo (em inglês), este guia é o passo a
+passo, e `NOTEBOOK.md` é o caderno de medições, na ordem em que foram
+feitas, com o que foi tentado e o que ficou de fora.
 
 Havia um segundo codec no repositório (`src/` antigo, formato `.svbc`,
 binário `image_to_svg`). Ele foi removido: com a taxa casada o NVDR saía
@@ -56,8 +64,10 @@ Ele checa cinco coisas em cada imagem de `samples/`:
 4. **Truncagem** — corta em 9 pontos; todo corte que já tem o começo da
    camada de cor tem que decodificar, e a qualidade não pode cair conforme
    os bytes aumentam.
-5. **C contra JS** — os dois decoders têm que dar os mesmos pixels, nas
-   duas camadas e em arquivo cortado.
+5. **C contra WebAssembly** — o decoder da linha de comando e o do
+   navegador (o mesmo C, compilado para WebAssembly) têm que dar os
+   mesmos pixels, em todas as camadas, em arquivo cortado, danificado e
+   com buracos.
 
 E mais uma, sobre uma sequência de 12 quadros que ele também gera na hora:
 **deriva**. O encoder tem que predizer da própria reconstrução, nunca do
@@ -92,6 +102,10 @@ node server.js
 ```
 
 Abre `http://localhost:3000`. A página tem duas abas, **Imagem** e **Vídeo**.
+
+O servidor só atende a própria máquina: a página codifica o que mandarem
+e não tem senha. Para abrir do celular ou de outro computador da rede,
+rode `node server.js --lan` (ou `NVDR_HOST=0.0.0.0 node server.js`).
 
 ### Vídeo
 
@@ -136,7 +150,20 @@ esse toca direto, sem passar pelo servidor.
   das duas âncoras anteriores, e o encoder fica com o que custar menos;
   economiza 2 a 6% ao vivo e até 0,8% com quadros B, por uns 6% (com B)
   a 60% (ao vivo) a mais de tempo. Uma (`--refs 1`) é o comportamento
-  antigo.
+  antigo. (`--refs-estimate` escolhe pela predição e codifica uma vez
+  só, mas medido não economiza tempo e perde parte do ganho: fica só
+  como opção da linha de comando.)
+- **Taxa alvo** (`--kbps N`): em vez de uma qualidade fixa, uma taxa
+  média. O encoder codifica uma amostra do vídeo em dois passos de
+  qualidade, calcula o passo que dá a taxa pedida e codifica tudo com
+  ele: a qualidade fica constante e os bytes vão para onde a imagem
+  precisa. Acerta a taxa a poucos por cento e leva umas 2 vezes o tempo.
+  Não é um teto: um trecho agitado passa da média.
+- **Som**: se o vídeo enviado tem som e o servidor tem ffmpeg, a trilha
+  vai junto (Opus, 64 kbit/s), guardada inteira depois do último quadro
+  do `.nvdrv`, e o player toca em sincronia. Na linha de comando:
+  `--audio trilha.webm` (ou .ogg, .m4a, .mp3). Um arquivo cortado toca
+  mudo: o som é a última coisa nele.
 - **Velocidade** rápida é o `--fast`.
 - **Prévia do PNG** e **Pontilhado** valem para o botão "Baixar como PNG"
   (veja "Compartilhar como PNG"); são as mesmas nas duas abas.
@@ -155,9 +182,28 @@ Arrasta uma imagem e pronto. Antes, dá para escolher:
 - **Modo**: **Direcional** (padrão na página, `--directional`): cada bloco
   é previsto dos vizinhos já decodificados, e o arquivo sai bem menor;
   **Progressivo**: chega em camadas, cor primeiro e detalhe depois.
+- **Fatias** (`--slices N` ou `--slices auto`): o arquivo em faixas
+  independentes de N linhas de blocos. Servem para duas coisas:
+  - **velocidade**: o encoder codifica uma fatia por núcleo. No modo
+    direcional, que leva segundos, "automático" (o padrão da página
+    nesse modo; umas 16 fatias pela altura da imagem) codifica em
+    metade do tempo ou menos em 4 núcleos, por ~0,6% a mais de bytes. O
+    arquivo é o mesmo em qualquer máquina, com 1 ou 16 núcleos.
+  - **rede ruim**: um pacote perdido estraga só até a próxima fatia, não
+    o resto da camada. "A cada 64 px" (`--slices 2`) custa ~0,5% no
+    progressivo. Veja "Mandar por rede ruim" abaixo.
+
+  "Nenhuma" dá o menor arquivo.
 - **Velocidade**: rápida é o `--fast` (só no direcional), 2 a 3 vezes mais
   rápida por ~1% a mais de bytes.
 - **Grão de sensor**, como no `--grain`.
+
+Um PNG com **transparência** continua transparente: o canal alfa vai
+como uma imagem à parte depois das camadas (uns 5% do arquivo), a página
+mostra, e `./nvdr_decode arquivo.nvdr saida.png` grava um PNG com alfa.
+O **perfil de cor** (ICC) da foto também vai junto e volta no PNG
+decodificado; a página não aplica o perfil. `--no-extras` deixa os dois
+de fora.
 
 Depois aparecem:
 
@@ -208,6 +254,15 @@ Como ler:
 - **leaves** — quantos blocos de cada tamanho a árvore escolheu, e quantos
   levam textura. Blocos grandes onde a imagem é lisa, pequenos onde tem
   detalhe.
+
+**Paleta.** Uma imagem de até 256 cores (desenho, gráfico, captura de
+tela, ícone) pode sair de outro jeito: as cores, e para cada pixel qual
+delas é. Não há perda nenhuma, e o PSNR sai como 99 dB, que é como o
+decoder escreve "idêntico". O codificador tenta as duas formas e fica com
+a mais barata, pesando a perda do modo normal. Aí a imagem inteira está
+na primeira camada (as outras duas vêm vazias) e o arquivo é o contêiner
+versão 20. `--no-palette` desliga isso. Um arquivo de paleta cortado no
+meio mostra as linhas que chegaram e o resto na cor mais frequente.
 
 ### Decodificar
 
@@ -361,7 +416,7 @@ isso vem desligado.
 ### Usando num site
 
 O arquivo continua com as propriedades quando vai para um site. Coloque
-o `nvdr-img.js` (e `nvdr.js`, `nvda.js`, `nvdrv.js`, `nvdr-decoder.js`,
+o `nvdr-img.js` (e `nvdr.js`, `package.json`, `nvda.js`, `nvdrv.js`, `nvdr-decoder.js`,
 `nvdr-worker.js`, `nvdr-tasks.js`, `nvdr-wasm.js` e `nvdr.wasm`) junto do
 site e use o
 elemento no lugar do `<img>`:
@@ -379,9 +434,9 @@ elemento no lugar do `<img>`:
   do mesmo álbum na página compartilham o que já baixaram: uma grade com o
   álbum todo baixa o tamanho do álbum, uma vez.
 - A decodificação usa o **decodificador C compilado para WebAssembly**
-  (`nvdr.wasm`, 24 KB): 2 a 5 vezes mais rápido que o JavaScript. Se o
-  arquivo não carregar, o JavaScript decodifica igual. Para recompilar:
-  `make wasm` (precisa só de clang e wasm-ld).
+  (`nvdr.wasm`, ~68 KB), o único que existe no navegador: sem ele a
+  página avisa que não consegue decodificar. Para recompilar: `make wasm`
+  (precisa só de clang e wasm-ld).
 - A decodificação roda num **Web Worker**: uma foto grande leva segundos
   para decodificar, e a página continua rolando e respondendo enquanto
   isso. Navegador sem suporte a worker de módulo decodifica na própria
@@ -423,6 +478,57 @@ mantém a árvore de pastas na saída.
   q24; foto de câmera sai uma fração do tamanho.
 
 ---
+
+## Mandar por rede ruim
+
+Numa rede que perde pacotes e não pede de novo (rádio, satélite, um
+canal só de ida), o que chega é o arquivo com buracos. Três peças
+trabalham juntas:
+
+1. **Fatias** no encoder: `--slices 2` (ou "Pontos de ressincronização"
+   na página). Um buraco estraga só até o próximo ponto.
+2. **Buracos** no decoder: diga quais bytes não chegaram e ele decodifica
+   o resto. Cada camada de cada fatia vai até o primeiro byte faltando.
+
+   ```bash
+   ./nvdr_encode samples/montanha_pessoas.jpg /tmp/m.nvdr --slices 2
+   ./nvdr_decode /tmp/m.nvdr /tmp/saida.png --missing 1500-2700,20000-21200
+   ```
+
+   No navegador é o último argumento de `decode()` em `nvdr.js`: uma lista
+   de pares `[início, fim)`.
+3. **FEC** em `public/nvdr-fec.js`: `packetize(arquivo)` corta em pacotes
+   numerados e acrescenta paridade Reed-Solomon, mais na cor (0,5) que na
+   textura (0,25 e 0,1); `reassemble(pacotesQueChegaram)` recompõe o que
+   der e devolve `{ data, holes }` para o `decode()`. Custa ~20% a mais de
+   bytes.
+
+No satélite simulado (5% de perda em rajadas), os 10% piores casos sobem
+de 23 dB (sem nada) para 28 dB (fatias + FEC), e a foto chega inteira em
+80% das vezes em vez de 49%. Para medir com outras fotos e redes:
+
+```bash
+node scripts/analysis/badnet.mjs samples/montanha_pessoas.jpg --scenario sat,2g \
+     --slices 2 --protect 0.5,0.25,0.1 --runs 200
+```
+
+Se há como pedir de novo (TCP, HTTP), isso continua mais rápido: o FEC é
+para quando não há volta, ou a volta demora demais.
+
+Para mandar de verdade, por UDP, de uma máquina para outra:
+
+```bash
+# na máquina que recebe (grava /tmp/rx<id>.nvdr e /tmp/rx<id>.png)
+node tools/nvdr_recv.mjs /tmp/rx 5004
+
+# na máquina que envia
+node tools/nvdr_send.mjs /tmp/m.nvdr 192.168.0.20 5004 --kbps 64
+```
+
+`--drop 0.05 --burst 3` no envio joga pacotes fora de propósito, para
+ver o que acontece. O que a paridade não recupera, o receptor decodifica
+com buracos; uma faixa que ficou sem cor, entre duas que chegaram, é
+preenchida com um degradê entre elas em vez de ficar cinza.
 
 ## Compartilhar como PNG
 
@@ -481,7 +587,7 @@ Parâmetros:
   intra mesmo fora do GOP (default 24). É assim que corte de cena é
   detectado, não declarado.
 - **`--q N`** — o passo de quantização dos quadros intra (default 24), e
-  **`--pred-q N`** o dos quadros P (default 1,4× o `--q` com quadros B,
+  **`--pred-q N`** o dos quadros P (default 1,6× o `--q` com quadros B,
   1,2× sem).
 - **`--block N`** — movimento por bloco de NxN, com vetores em **quarto de
   pixel** (default: 16 a partir de 0,2 Mpx, 8 abaixo; `0` usa um vetor só
@@ -494,7 +600,7 @@ Parâmetros:
   Nos clipes de teste isso deixou o arquivo **11 a 31% menor** na mesma
   qualidade.
 - **`--b-q-step F`** — quanto cada nível de B é mais grosso que os P
-  (default 0,5: níveis 1, 2 e 3 a 1,5×, 2× e 2,5× o passo dos P).
+  (default 0,65: níveis 1, 2 e 3 a 1,65×, 2,3× e 2,95× o passo dos P).
 - **`--lookahead N`** e **`--tpl F`** — antes de um quadro intra o encoder
   olha até N quadros à frente (default 16) e dá q mais fino às regiões que
   eles vão reaproveitar, com intensidade F (default 1; `0` desliga). Rende
@@ -607,7 +713,7 @@ trecho.
 
 ---
 
-## Conferindo que C e JS decodificam igual
+## Conferindo que o C e o navegador decodificam igual
 
 Para vídeo o equivalente é `scripts/crosscheck_seq.mjs`: compara o
 **estado** dos dois decoders depois de cada quadro, não a imagem na tela.
@@ -622,10 +728,12 @@ node scripts/crosscheck_seq.mjs /tmp/saida.nvdrv
 O gate (`make check`) roda os dois.
 
 O decoder em C e o do navegador têm que produzir **os mesmos bytes** — se
-divergirem, a página mostra algo que o formato não gravou. Por isso tudo
-que o decoder calcula é inteiro: a DCT inversa é a aproximação inteira do
-HEVC, a conversão de cor é em ponto fixo. O script compara os dois nas duas
-camadas e em vários cortes:
+divergirem, a página mostra algo que o formato não gravou. O do navegador
+é o mesmo código C compilado para WebAssembly (houve uma cópia escrita à
+mão em JavaScript; ela saiu, e cada mudança de formato passou a ser feita
+uma vez só). Mesmo sendo o mesmo código, os dois passam por compiladores
+diferentes, então o script compara os dois em todas as camadas, em vários
+cortes, com bits trocados e com buracos:
 
 ```bash
 node scripts/crosscheck.mjs /tmp/m.nvdr
@@ -639,8 +747,41 @@ cut 3%: identical (768x512, tiles 182/0 of 384)
 ```
 
 Sai com código 1 e aponta o primeiro pixel divergente se algo quebrar.
-Vale rodar depois de mexer em `src/entropy.c`, `src/nvdr.c` ou
-`public/nvdr.js` — as três coisas que precisam concordar.
+Precisa de `make` e `make wasm`. Vale rodar depois de mexer em qualquer
+coisa em `src/`.
+
+---
+
+## Modelos iniciais: de onde vêm e como refazer
+
+Os modelos do codificador aritmético não começam do zero: começam de
+tabelas aprendidas, que vão dentro do código e portanto do formato.
+
+- **Fotos:** `src/priors.h`, feito por `scripts/analysis/priors.c` a
+  partir das amostras.
+- **Vídeo (formato 22):** `src/seqpriors.h`, com uma tabela por classe de
+  quadro (P e três tipos de B) e uma para o campo de movimento de P e de
+  B. O quadro intra usa a tabela de fotos direcionais.
+
+Para refazer a do vídeo, codifique clipes com `NVDRV_DUMP` e passe o que
+saiu para `seqpriors`:
+
+```bash
+make output/seqpriors
+for c in clean noisy multi long; do
+  NVDRV_DUMP=/tmp/$c.bin ./nvdrv_encode samples/video/bench/$c /tmp/$c.nvdrv --q 24 --jobs 1
+done
+./output/seqpriors src/seqpriors.h /tmp/*.bin
+make && make wasm
+```
+
+Com `NVDRV_DUMP` o codificador grava o formato 21, que começa de
+probabilidades iguais, para que a tabela aprenda com os clipes e não
+consigo mesma. Use `--jobs 1`, ou um arquivo de despejo por codificação.
+
+**Mudar uma tabela muda o formato:** um arquivo feito com a tabela
+antiga decodifica errado com a nova. Por isso elas só mudam junto com
+um número de formato novo.
 
 ---
 
@@ -652,6 +793,14 @@ Vale rodar depois de mexer em `src/entropy.c`, `src/nvdr.c` ou
   `git pull`, rode `make` (o encoder é C) e recarregue a página sem cache
   (Ctrl+Shift+R), porque o navegador pode continuar com o `nvdr.js` ou o
   `nvdr.wasm` antigos.
+
+**Foto de celular tirada em pé saía deitada.** A câmera grava a foto
+como o sensor está e anota no EXIF qual lado fica para cima; o encoder
+ignorava a anotação. Agora ele gira a foto ao carregar, como qualquer
+visualizador faz, e o `.nvdr` já sai em pé.
+
+**A página não abre do celular.** O servidor só atende a própria máquina
+por padrão; rode `node server.js --lan`.
 
 **Arquivos antigos (`.nvdr` v9 e v10, `.nvdrv` antes da versão 6) não abrem mais.** O formato mudou de
 retângulos chapados para quadtree + DCT; recodifique a imagem. O codec

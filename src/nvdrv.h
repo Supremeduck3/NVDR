@@ -52,7 +52,7 @@
  * Every eighth frame by default is an anchor (an I or P frame); the seven
  * between are B frames, coded after it, halfway first, and predicted per
  * block from the nearest decoded frame before, the nearest after, or the
- * mean of both. See "B frames" in the README.
+ * mean of both. See "B frames" in NOTEBOOK.md.
  */
 #ifndef NVDRV_H
 #define NVDRV_H
@@ -60,9 +60,33 @@
 #include "nvdr.h"
 
 #define NVDRV_MAGIC        "NVDV"
-#define NVDRV_VERSION      21
+/* 22: every group of pictures starts each class of frame, the intra
+ * frame and the motion field from trained models (PRIORS in nvdrv.c);
+ * 21 started them from even odds. */
+#define NVDRV_VERSION      22
 #define NVDRV_HEADER_SIZE  24
 #define NVDRV_FRAME_HEADER 20   /* bytes after the header the fuzzer aims at; a frame header is 3 to 30 */
+
+/*
+ * SOUND
+ * -----
+ * A sequence's sound is somebody else's codec, carried whole after the
+ * last frame: a file a browser's <audio> plays (Opus in WebM, AAC in
+ * MP4), cut to the length of the frames.
+ *
+ *   [0xFF]  no frame header starts with it: where the frames end
+ *   "NVAU"
+ *   [mime length u8][mime type, ASCII]   "audio/webm", "audio/mp4"...
+ *   [length u32 LE][the file]
+ *
+ * A decoder stops at the mark; a player hands the file to the platform
+ * and keeps it in step with the frames it shows. A file cut short has
+ * its frames first and loses the sound, which is the last thing in it.
+ * Encoders before this one wrote none, and decoders before this one
+ * report damage after the last frame of a file that has one.
+ */
+#define NVDRV_SOUND_MARK  0xff
+#define NVDRV_SOUND_MAGIC "NVAU"
 
 #define NVDRV_INTRA 0   /* the frame on its own */
 #define NVDRV_PRED  1   /* the error against the frame before it */
@@ -148,6 +172,11 @@ typedef struct {
      * nvdrv.c); with 2 each P frame is coded both ways and the cheaper
      * kept. */
     int   refs;
+    /* With refs 2, choose between a P frame's one anchor and two from
+     * their predictions (squared error, and the field's bits) and code
+     * only the one chosen, instead of coding the frame both ways: see
+     * code_frame(). */
+    int   refs_estimate;
     int   fps;             /* carried in the header, informational */
     /* A stretch of a longer sequence, coded on its own so that stretches
      * can be coded side by side (STRETCHES in nvdrv.c): the display
@@ -210,6 +239,10 @@ typedef struct {
 typedef struct NvdrvDecoder NvdrvDecoder;
 
 int  nvdrv_decode_open(NvdrvDecoder** out, const char* path, NvdrvInfo* info);
+/* The same from bytes in memory: `data` (malloc'd, `size` bytes) becomes
+ * the decoder's, freed by nvdrv_decode_close(), or here on failure. What
+ * the browser's decoder opens (wasm/api.c). */
+int  nvdrv_decode_open_mem(NvdrvDecoder** out, uint8_t* data, size_t size, NvdrvInfo* info);
 
 /*
  * Render the next frame, in display order, into `out`, which the caller

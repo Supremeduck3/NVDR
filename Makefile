@@ -11,10 +11,11 @@ OPENMP  = $(shell $(CC) -fopenmp -E - < /dev/null > /dev/null 2>&1 && echo -fope
 CFLAGS  = -std=c11 -O3 -Wall -Wextra -Wno-unused-parameter -Isrc -Ivendor $(OPENMP)
 LDLIBS  = -lm -lz
 
-CODEC   = src/nvdr.c src/entropy.c src/grain.c src/restore.c
-HEADERS = src/nvdr.h src/entropy.h src/grain.h src/restore.h
+CODEC   = src/nvdr.c src/entropy.c src/grain.c src/restore.c src/extras.c
+# nvdr.c is one translation unit in parts (src/nvdr_*.inc), which it includes.
+HEADERS = src/nvdr.h src/entropy.h src/grain.h src/restore.h src/priors.h src/extras.h $(wildcard src/nvdr_*.inc)
 SEQ     = $(CODEC) src/nvdrv.c src/mc.c
-SEQ_H   = $(HEADERS) src/nvdrv.h src/mc.h
+SEQ_H   = $(HEADERS) src/nvdrv.h src/mc.h src/seqpriors.h
 TOOLS   = nvdr_encode nvdr_decode nvdrv_encode nvdrv_decode nvdr_album nvdr_png nvdr_batch
 
 all: $(TOOLS)
@@ -40,6 +41,32 @@ nvdrv_encode: tools/nvdrv_encode.c $(SEQ) $(SEQ_H)
 nvdrv_decode: tools/nvdrv_decode.c $(SEQ) $(SEQ_H)
 	$(CC) $(CFLAGS) -o $@ tools/nvdrv_decode.c $(SEQ) $(LDLIBS)
 
+# The codec as a library, for a program that calls it instead of running
+# the tools: libnvdr.a, and with `make install` the headers, the tools and
+# a pkg-config file under PREFIX. Link with what `pkg-config --libs
+# --static nvdr` says: -lnvdr -lm -lz, and OpenMP when built with it.
+# LIB_VERSION is the still container's version and the sequence format's.
+LIB_VERSION = 18.21
+LIB_SRC = $(SEQ) src/nvda.c src/pngwrap.c
+LIB_OBJ = $(LIB_SRC:src/%.c=build/%.o)
+LIB_H   = src/nvdr.h src/nvdrv.h src/nvda.h src/pngwrap.h src/extras.h
+
+build/%.o: src/%.c $(SEQ_H) src/nvda.h src/pngwrap.h
+	@mkdir -p build
+	$(CC) $(CFLAGS) -fPIC -c -o $@ $<
+
+libnvdr.a: $(LIB_OBJ)
+	$(AR) rcs $@ $^
+
+PREFIX ?= /usr/local
+install: all libnvdr.a
+	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib/pkgconfig $(DESTDIR)$(PREFIX)/include/nvdr
+	install -m 755 $(TOOLS) $(DESTDIR)$(PREFIX)/bin
+	install -m 644 libnvdr.a $(DESTDIR)$(PREFIX)/lib
+	install -m 644 $(LIB_H) $(DESTDIR)$(PREFIX)/include/nvdr
+	printf 'prefix=%s\nlibdir=$${prefix}/lib\nincludedir=$${prefix}/include/nvdr\n\nName: nvdr\nDescription: NVDR still image and sequence codec\nVersion: %s\nLibs: -L$${libdir} -lnvdr\nLibs.private: -lm -lz %s\nCflags: -I$${includedir}\n' \
+	    '$(PREFIX)' '$(LIB_VERSION)' '$(OPENMP)' > $(DESTDIR)$(PREFIX)/lib/pkgconfig/nvdr.pc
+
 # The regression gate: encodes every sample, checks quality against a
 # floor, checks the encoder is deterministic, and checks the C and JS
 # decoders agree byte for byte.
@@ -54,6 +81,12 @@ fuzz_nvdr: scripts/fuzz.c src/nvda.c src/nvda.h $(SEQ) $(SEQ_H)
 	    -Isrc -Ivendor $(OPENMP) -o $@ scripts/fuzz.c src/nvda.c $(SEQ) $(LDLIBS)
 
 fuzz: fuzz_nvdr
+
+# The models a sequence starts from, from the encoder's NVDRV_DUMP runs
+# (it includes nvdr.c itself, for the models' layout).
+output/seqpriors: scripts/analysis/seqpriors.c $(CODEC) $(HEADERS)
+	mkdir -p output
+	$(CC) $(CFLAGS) -Isrc -Ivendor -o $@ scripts/analysis/seqpriors.c src/entropy.c src/grain.c src/restore.c src/extras.c $(LDLIBS)
 
 output/convert: scripts/analysis/convert.c $(CODEC) $(HEADERS)
 	mkdir -p output
@@ -89,6 +122,6 @@ demo: nvdr_encode nvdr_album
 	    output/demo_frames/f003.ppm output/demo_frames/f004.ppm output/demo_frames/f005.ppm
 
 clean:
-	rm -f $(TOOLS) fuzz_nvdr
+	rm -f $(TOOLS) fuzz_nvdr libnvdr.a $(LIB_OBJ)
 
-.PHONY: all check clean fuzz demo bench bench-photos
+.PHONY: all check clean fuzz demo bench bench-photos install
