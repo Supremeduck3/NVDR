@@ -110,6 +110,8 @@
   .hud .bad { color: #f85149; }
   /* Video frames change 25 times a second: the browser's own smoothing,
      not an average per frame, and never pixelated when shrunk. */
+  /* Where the picture is transparent, the squares show through. */
+  #truncCanvas { background: repeating-conic-gradient(#2a2f37 0% 25%, #1b1f26 0% 50%) 0 0 / 20px 20px; }
   #vcanvas { image-rendering: auto; }
   #strip { height: 46px; margin-top: 14px; image-rendering: auto; cursor: pointer; }
 </style>
@@ -147,6 +149,14 @@
         <select id="imode">
           <option value="directional" selected>Direcional (menor)</option>
           <option value="progressive">Progressivo (em camadas)</option>
+        </select>
+      </label>
+      <label title="O arquivo em fatias independentes. O encoder codifica uma fatia por núcleo (o modo direcional fica 2 a 3 vezes mais rápido em 4 núcleos, ~0,6% maior), e numa rede que perde pacotes (rádio, satélite) um pacote perdido estraga só até a próxima fatia. Automático escolhe umas 16 fatias pela altura da imagem.">Fatias
+        <select id="islices">
+          <option value="auto" selected>automático (vários núcleos)</option>
+          <option value="0">nenhuma (arquivo menor)</option>
+          <option value="2">a cada 64 px (rede ruim)</option>
+          <option value="4">a cada 128 px</option>
         </select>
       </label>
       <label title="Rápido testa os outros tipos de transformada só nos dois modos mais baratos de cada bloco: 2 a 3 vezes mais rápido, arquivo ~1% maior.">Velocidade
@@ -307,9 +317,19 @@
             <option value="0">Ao vivo, sem quadros B</option>
           </select>
         </label>
-        <label title="Duas: cada quadro P pode prever das duas âncoras anteriores, e o codificador fica com o que custar menos. Ao vivo economiza 2 a 6%; com quadros B, até 0,8%.">Referências
+        <label title="Duas: cada quadro P pode prever das duas âncoras anteriores, e o codificador codifica das duas formas e fica com a que custar menos. Ao vivo economiza 2 a 6%; com quadros B, até 0,8%.">Referências
           <select id="vrefs">
             <option value="2" selected>Duas</option><option value="1">Uma</option>
+          </select>
+        </label>
+        <label title="Em vez de uma qualidade fixa, mira uma taxa média: o encoder mede uma amostra do vídeo, escolhe o passo que dá essa taxa e codifica com ele (qualidade constante). Leva umas 2 vezes mais tempo. Com uma taxa escolhida, a Qualidade acima é ignorada.">Taxa alvo
+          <select id="vkbps">
+            <option value="" selected>nenhuma (usa a Qualidade)</option>
+            <option value="150">150 kbit/s</option>
+            <option value="300">300 kbit/s</option>
+            <option value="600">600 kbit/s</option>
+            <option value="1200">1,2 Mbit/s</option>
+            <option value="2500">2,5 Mbit/s</option>
           </select>
         </label>
         <label title="Rápido testa os outros tipos de transformada só nos dois modos mais baratos de cada bloco.">Velocidade
@@ -343,6 +363,7 @@
         <div class="player-bar">
           <button id="vplay">▶ Tocar</button>
           <button id="vrestart" class="ghost">⟲ Início</button>
+          <label id="vsoundBox" class="hidden" title="A trilha de som vem inteira depois do último quadro; só toca com o arquivo inteiro."><input type="checkbox" id="vsound" checked> Som</label>
           <button id="vsaveNvdrv" class="ghost">Baixar .nvdrv</button>
           <button id="vsavePng" class="ghost">Baixar como PNG</button>
           <span class="hud" id="vhud"></span>
@@ -373,9 +394,21 @@
 </main>
 
 <script type="module">
-import { paintFitted, shownWidth, layerThresholds, LAYER_NAMES, VERSION } from './nvdr.js';
+import { paintFitted, shownWidth, layerThresholds, LAYER_NAMES, VERSION_SLICES, VERSION_PALETTE } from './nvdr.js';
 import { decoderFor } from './nvdr-decoder.js';
 import { isPng, nvdrFromPng, kindOf, pngFor, download, pngOptions } from './nvdr-png.js';
+
+// Slices by default where they buy time: the directional mode takes
+// seconds on one core, the layered one a fraction of a second. A choice
+// the user made stays.
+{
+    const mode = document.getElementById('imode'), slices = document.getElementById('islices');
+    let chosen = false;
+    slices.addEventListener('change', () => { chosen = true; });
+    const sync = () => { if (!chosen) slices.value = mode.value === 'directional' ? 'auto' : '0'; };
+    mode.addEventListener('change', sync);
+    sync();
+}
 
 // Decoding runs in workers (nvdr-decoder.js): a large photo takes seconds,
 // and the page stays responsive meanwhile. `shown` counts what the page
@@ -504,6 +537,7 @@ batchGo.onclick = async () => {
                        'x-q': document.getElementById('iquality').value,
                        'x-mode': document.getElementById('imode').value,
                        'x-fast': document.getElementById('ifast').value,
+                       'x-slices': document.getElementById('islices').value,
                        'x-grain': document.getElementById('grain').value },
             body: JSON.stringify({ dir, out: document.getElementById('batchOut').value,
                                    recursive: document.getElementById('batchDeep').checked,
@@ -668,7 +702,8 @@ async function handleFile(file) {
             headers: { 'x-file-ext': ext, 'x-grain': document.getElementById('grain').value,
                        'x-q': document.getElementById('iquality').value,
                        'x-mode': document.getElementById('imode').value,
-                       'x-fast': document.getElementById('ifast').value },
+                       'x-fast': document.getElementById('ifast').value,
+                       'x-slices': document.getElementById('islices').value },
             body: file
         });
     } catch (err) {
@@ -740,8 +775,8 @@ async function showLevels() {
         // A container of another version is the encoder and this page out
         // of step: one rebuilt and the other not, or the page cached.
         const v = container && container.byteLength > 4 ? new Uint8Array(container)[4] : 0;
-        setStatus(v && (v < 13 || v > VERSION)
-            ? `Contêiner da versão ${v}; esta página lê da 13 à ${VERSION}. Recompile o encoder (make) ` +
+        setStatus(v && (v < 13 || (v > VERSION_SLICES && v !== VERSION_PALETTE))
+            ? `Contêiner da versão ${v}; esta página lê da 13 à ${VERSION_SLICES} e a ${VERSION_PALETTE}. Recompile o encoder (make) ` +
               `e recarregue a página sem cache (Ctrl+Shift+R).`
             : 'Container ilegível.', true);
         return;
@@ -757,7 +792,12 @@ async function showLevels() {
         paintFitted(canvas, pictures[k][0], header.width, header.height, pictures[k][1]);
     });
 
-    setStatus(statusEl.textContent +
+    // A palette picture (container 20) is whole in its first layer.
+    const palette = header.version === VERSION_PALETTE
+        ? ` Em paleta: ${new Uint8Array(container)[32] + 1} cores e um índice por pixel, sem perda; ` +
+          'as três camadas são a mesma imagem.'
+        : '';
+    setStatus(statusEl.textContent + palette +
               ` Decodificado em ${decodeMs.toFixed(0)}ms` +
               (imageDecoder.offThread ? ', fora da página' : '') +
               (result.engine ? `, em ${result.engine}.` : '.'));
@@ -802,7 +842,7 @@ async function showTruncated() {
         return;
     }
 
-    paintFitted(truncCanvas, result.rgb, result.header.width, result.header.height, result.fitted);
+    paintFitted(truncCanvas, result.rgb, result.header.width, result.header.height, result.fitted, result.alpha);
     const [cor, baixa, alta] = result.tilesComplete;
     truncOut.innerHTML =
         `<b>${formatBytes(kept)}</b> de ${formatBytes(container.byteLength)} — ` +
@@ -817,11 +857,13 @@ async function showTruncated() {
  * shows it at the rate the source was shot, one decode per animation tick,
  * so the timing it reports is the real cost of playing the file here.
  */
-import { SequenceDecoder, readSequenceHeader, frameIndex, showRGB, INTRA, PRED, BI } from './nvdrv.js';
+import { readSequenceHeader, frameIndex, soundTrack, showRGB, INTRA, PRED, BI } from './nvdrv.js';
 import { loadWasm, wasmActive } from './nvdr-wasm.js';
-// The player decodes on this thread: with the C decoder as WebAssembly
-// (containers and motion compensation), a 960x540 frame took 35 ms
-// instead of 125 in JavaScript, inside 24 fps's 42.
+import { decoderFor } from './nvdr-decoder.js';
+// The player decodes in a worker (sequenceDecoder()), which loads the
+// WebAssembly decoder itself; this thread loads it too, for the status
+// line and for when the worker cannot start. A 960x540 frame takes about
+// 36 ms, inside 24 fps's 42.
 const wasmReady = loadWasm();
 import { isPng, nvdrFromPng, kindOf, pngFor, download, pngOptions } from './nvdr-png.js';
 
@@ -904,7 +946,8 @@ async function loadFile(file) {
                 'x-q': $('vquality').value,
                 'x-bframes': $('vbframes').value,
                 'x-refs': $('vrefs').value,
-                'x-fast': $('vfast').value
+                'x-fast': $('vfast').value,
+                'x-kbps': $('vkbps').value
             },
             body: file
         });
@@ -930,18 +973,42 @@ async function loadFile(file) {
 let seq = null;           // { buffer, info, frames, name }
 const player = {
     kept: 0, dec: null, queue: [], ended: false, error: null, decoding: false,
-    playing: false, due: 0, shown: -1, current: null, stalled: false, stalls: 0,
+    playing: false, due: 0, shown: -1, current: null, stalled: false, stalls: 0, ahead: null,
     decodeMs: [], showMs: []
 };
+
+/* The sequence's sound (SOUND in nvdrv.h): the browser plays the file,
+ * and every frame shown pulls it back in step if it has drifted. It is
+ * the last thing in the file, so a cut file plays silent. */
+let sound = null;   // { el, url }
+function openSound(buffer) {
+    if (sound) { sound.el.pause(); URL.revokeObjectURL(sound.url); sound = null; }
+    const s = soundTrack(buffer);
+    $('vsoundBox').classList.toggle('hidden', !s);
+    if (!s) return;
+    const url = URL.createObjectURL(new Blob([s.bytes], { type: s.mime }));
+    sound = { el: new Audio(url), url };
+}
+function syncSound(index) {
+    if (!sound) return;
+    if (!player.playing || !$('vsound').checked || player.kept !== seq.buffer.byteLength) { sound.el.pause(); return; }
+    const t = index / seq.info.fps;
+    // A tenth of a second apart is where sound and picture start to
+    // look apart; a seek takes a moment, so it aims a little ahead.
+    if (Math.abs(sound.el.currentTime - t) > 0.1) sound.el.currentTime = t + 0.04;
+    if (sound.el.paused) sound.el.play().catch(() => {});
+}
+$('vsound').onchange = () => { if (sound && !$('vsound').checked) sound.el.pause(); };
 
 /* Frame boundaries from the headers alone, without decoding anything. */
 function openSequence(buffer, name, sourceSize, report, seconds) {
     const info = readSequenceHeader(buffer);
-    if (!info) { setStatus('Não é um arquivo NVDRV v20 (recompile o encoder com make e recarregue a página sem cache).', true); return; }
+    if (!info) { setStatus('Não é um arquivo NVDRV dos formatos 20 a 22 (recompile o encoder com make e recarregue a página sem cache).', true); return; }
     const frames = frameIndex(buffer);
     const intra = frames.filter(f => f.kind === INTRA).length;
     const bi = frames.filter(f => f.kind === BI).length;
     seq = { buffer, info, frames, name };
+    openSound(buffer);
 
     const canvas = $('vcanvas');
     canvas.width = info.width; canvas.height = info.height;
@@ -953,7 +1020,8 @@ function openSequence(buffer, name, sourceSize, report, seconds) {
     setStatus(
         `<b>${name}</b> · ${info.width}×${info.height} · ${frames.length} quadros a ${info.fps} fps ` +
         `(${intra} intra, ${bi} B) · ${formatBytes(buffer.byteLength)} ≈ ${bitrate.toFixed(0)} kbit/s` +
-        ` · decodificado em ${wasmActive() ? 'WebAssembly' : 'JavaScript'}` +
+        (sound ? ' · com som' : ' · sem som') +
+        ` · decodificado em ${wasmActive() ? 'WebAssembly' : 'JavaScript'}${videoWorker.offThread ? ', fora da página' : ''}` +
         (sourceSize ? ` · ${(100 * buffer.byteLength / sourceSize).toFixed(0)}% do vídeo enviado` : '') +
         (seconds ? ` · codificado em ${seconds.toFixed(1)} s` : ''));
 
@@ -985,35 +1053,81 @@ function setKept(bytes) {
     drawStrip();
 }
 
+/* The player's decoder: a SequenceDecoder in a worker (nvdr-tasks.js,
+ * with the WebAssembly decoder loaded there), so a frame's 35 ms of
+ * decoding never hold up the page; on the main thread when no module
+ * worker can start, the same answers. Each opening is a key of its own,
+ * so a frame still in flight from before a rewind is told apart. */
+const videoWorker = decoderFor('video');
+let openings = 0;
+function sequenceDecoder(bytes) {
+    const key = `seq${++openings}`;
+    videoWorker.run({ op: 'seqOpen', key, bytes }).catch(() => {});
+    return {
+        next: () => videoWorker.run({ op: 'seqNext', key }),
+        close: () => { videoWorker.run({ op: 'seqClose', key }).catch(() => {}); }
+    };
+}
+
+/* The next loop's start, decoded while the end of this one is shown: with
+ * B frames the first frame needs five decoded first, a stall at every
+ * loop otherwise. Null when there is none, or the cut changed. */
+function startAhead() {
+    if (player.ahead || !seq) return;
+    player.ahead = { dec: sequenceDecoder(seq.buffer.slice(0, player.kept)), kept: player.kept,
+                     queue: [], ended: false, decoding: false, error: null };
+}
+function dropAhead() {
+    if (player.ahead) player.ahead.dec.close();
+    player.ahead = null;
+}
+
 function rewind() {
     if (player.dec) player.dec.close();
-    player.dec = new SequenceDecoder(seq.buffer.slice(0, player.kept));
-    player.queue = [];
-    player.ended = false;
-    player.error = null;
+    const a = player.ahead && player.ahead.kept === player.kept ? player.ahead : null;
+    if (!a) dropAhead();
+    player.ahead = null;
+    player.dec = a ? a.dec : sequenceDecoder(seq.buffer.slice(0, player.kept));
+    player.queue = a ? a.queue : [];
+    player.ended = a ? a.ended : false;
+    player.error = a ? a.error : null;
+    player.decoding = a ? a.decoding : false;
     player.shown = -1;
     player.stalled = false;
 }
 
 /* --- decoding, one frame per tick ------------------------------------ */
-async function pump() {
-    if (player.decoding || player.ended || player.queue.length >= AHEAD) return;
-    player.decoding = true;
-    const dec = player.dec;
-    try {
-        const t0 = performance.now();
-        let f = null;
-        try { f = await dec.next(); }
-        catch (e) { if (dec === player.dec) { player.ended = true; player.error = e.message; } }
-        // A rewind while this was in flight makes the frame stale.
-        if (dec !== player.dec) return;
-        if (!f) { player.ended = true; return; }
+/* Decodes into `lane` (the player itself, or the next loop's start)
+ * until AHEAD frames wait, asking for each frame as the last arrives.
+ * A frame goes to whichever holds its decoder when it arrives: the next
+ * loop's start may have become the player's meanwhile. */
+async function pumpLane(lane) {
+    if (lane.decoding || lane.ended || lane.queue.length >= AHEAD) return;
+    lane.decoding = true;
+    const dec = lane.dec;
+    const owner = () => player.dec === dec ? player : player.ahead && player.ahead.dec === dec ? player.ahead : null;
+    const t0 = performance.now();
+    let f = null, error = null;
+    try { f = await dec.next(); } catch (e) { error = e.message; }
+    const o = owner();
+    if (!o) return;     // rewound or cut while in flight: stale
+    o.decoding = false;
+    if (error !== null || !f) { o.ended = true; o.error = error; }
+    else {
         remember(player.decodeMs, performance.now() - t0);
-        player.queue.push({ index: f.index, kind: f.kind, partial: f.partial,
-                            pixels: f.pixels.slice() });
-    } finally {
-        player.decoding = false;
+        // The worker's pixels are already a copy of their own.
+        o.queue.push({ index: f.index, kind: f.kind, partial: f.partial, pixels: f.pixels });
     }
+    // Ask for the next frame now, not at the next animation frame: the
+    // worker would otherwise sit idle up to 16 ms a frame, which at 37 ms
+    // of decoding is the difference between real time and stalling.
+    pump();
+}
+
+function pump() {
+    pumpLane(player);
+    if (player.ended && !player.error) startAhead();
+    if (player.ahead) pumpLane(player.ahead);
 }
 
 function remember(list, v) { list.push(v); if (list.length > WINDOW) list.shift(); }
@@ -1029,6 +1143,7 @@ function play() {
 }
 function pause() {
     player.playing = false;
+    if (sound) sound.el.pause();
     $('vplay').textContent = '▶ Tocar';
 }
 $('vplay').onclick = () => (player.playing ? pause() : play());
@@ -1046,6 +1161,7 @@ function tick(now) {
             remember(player.showMs, performance.now() - t0);
             player.current = f;
             player.stalled = false;
+            syncSound(f.index);
             player.due += period;
             // After a long stall, pick the clock up from now rather than
             // racing through every frame that was due in the meantime.
@@ -1059,6 +1175,7 @@ function tick(now) {
             // Due and not decoded yet: the decoder is behind real time.
             player.stalled = true;
             player.stalls++;
+            if (sound) sound.el.pause();
         }
     }
     updateHud();
@@ -1071,7 +1188,9 @@ function updateHud() {
     if (!f) { $('vhud').textContent = ''; return; }
     const dec = mean(player.decodeMs), show = mean(player.showMs);
     const budget = 1000 / seq.info.fps;
-    const realtime = dec + show <= budget;
+    // In a worker the next frame decodes while this one is shown: each
+    // has the whole budget. On this thread they take turns.
+    const realtime = videoWorker.offThread ? dec <= budget && show <= budget : dec + show <= budget;
     $('vhud').innerHTML =
         `quadro <b>${f.index + 1}</b>/${seq.frames.length} · ` +
         `${f.kind === INTRA ? 'intra' : f.kind === BI ? 'bidirecional (B)' : f.kind === PRED ? 'predito (P)' : 'predito de duas âncoras (P)'}` +

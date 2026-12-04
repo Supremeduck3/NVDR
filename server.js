@@ -478,7 +478,9 @@ function handleAlbum(req, res) {
 function videoOptions(req) {
     const args = [];
     if (req.headers['x-bframes']) args.push('--bframes', String(intHeader(req, 'x-bframes', 7, 0, 15)));
-    if (req.headers['x-refs']) args.push('--refs', String(intHeader(req, 'x-refs', 2, 1, 2)));
+    // "2e": two anchors, chosen from their predictions instead of by coding the frame both ways.
+    if (req.headers['x-refs'] === '2e') args.push('--refs', '2', '--refs-estimate');
+    else if (req.headers['x-refs']) args.push('--refs', String(intHeader(req, 'x-refs', 2, 1, 2)));
     if (req.headers['x-fast'] === '1') args.push('--fast');
     return args;
 }
@@ -491,15 +493,43 @@ function videoOptions(req) {
 function encodeVideo(encoder, framesDir, outPath, args, done) {
     const alone = () => execFile(encoder, [framesDir, outPath, ...args],
                                  { timeout: 900000, maxBuffer: 8 * 1024 * 1024 }, done);
+    // A target rate is found by probing the whole sequence: on this machine.
+    if (args.includes('--kbps')) return alone();
     cluster.encodeShared(encoder, framesDir, outPath, args).then(
         (report) => (report === null ? alone() : done(null, report, '')),
         (err) => done(err, '', err.message));
 }
 
+/*
+ * The upload's sound for the stretch that was coded, as Opus in WebM,
+ * after the frames (SOUND in nvdrv.h). Only ffmpeg does this; without it,
+ * or without a sound track in the upload, the sequence stays silent.
+ */
+function addSound(input, outPath, seconds, done) {
+    const sound = `${outPath}.webm`;
+    execFile(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-t', String(seconds), '-vn',
+                      '-c:a', 'libopus', '-b:a', '64k', '-f', 'webm', sound], { timeout: 120000 }, (err) => {
+        let added = false;
+        try {
+            const data = err ? null : fs.readFileSync(sound);
+            if (data && data.length > 200) {
+                const mime = Buffer.from('audio/webm'), len = Buffer.alloc(4);
+                len.writeUInt32LE(data.length);
+                fs.appendFileSync(outPath, Buffer.concat([Buffer.from([0xff]), Buffer.from('NVAU'),
+                                                          Buffer.from([mime.length]), mime, len, data]));
+                added = true;
+            }
+        } catch { /* silent */ }
+        safeUnlink(sound);
+        done(added);
+    });
+}
+
 function handleVideo(req, res) {
     const seconds = intHeader(req, 'x-seconds', 5, 1, 30);
     const maxWidth = intHeader(req, 'x-max-width', 1280, 64, 3840);
-    // The intra frames' step; predicted frames take 1.2 times it. 17 is
+    // The intra frames' step; P frames take 1.6 times it and each level of
+    // B frames 1.65 times more (q_for() in nvdrv.c). 17 is
     // the page's "Alta": the encoder's own default of 24 left grass and
     // skin visibly soft on a 720p clip.
     const q = intHeader(req, 'x-q', 17, 4, 200);
@@ -537,10 +567,14 @@ function handleVideo(req, res) {
             if (!frames) return fail(422, `${tool} não extraiu nenhum quadro.`);
             console.log(`Video: ${frames} frames at ${fps} fps via ${tool}, encoding...`);
 
-            encodeVideo(encoder, framesDir, outPath, ['--fps', String(fps), '--q', String(q), ...videoOptions(req)],
+            // A target rate, when the page asks for one, takes the quality's place.
+            const kbps = /^[1-9]\d{1,5}$/.test(req.headers['x-kbps'] || '') ? ['--kbps', req.headers['x-kbps']] : [];
+            encodeVideo(encoder, framesDir, outPath, ['--fps', String(fps), '--q', String(q), ...kbps, ...videoOptions(req)],
                         (err2, stdout, stderr2) => {
                 if (err2) return fail(500, `nvdrv_encode falhou: ${(stderr2 || err2.message).trim()}`);
-                fs.readFile(outPath, (err3, data) => {
+                const withSound = req.headers['x-sound'] === '0' ? (cb) => cb(false)
+                                                                 : (cb) => addSound(inputPath, outPath, seconds, cb);
+                withSound(() => fs.readFile(outPath, (err3, data) => {
                     if (err3) return fail(500, 'nvdrv_encode não produziu saída');
                     // The per-frame report runs a line per frame; keep
                     // its head and its summary so the header stays small.
@@ -557,7 +591,7 @@ function handleVideo(req, res) {
                     res.end(data);
                     console.log(`Video: sent ${data.length} bytes for ${frames} frames.`);
                     cleanup();
-                });
+                }));
             });
         });
     }, { exts: VIDEO_EXTS, limit: MAX_VIDEO_BYTES });
@@ -606,6 +640,8 @@ function handleBatch(req, res) {
         if (req.headers['x-q']) args.push('--q', String(intHeader(req, 'x-q', 24, 1, 4095)));
         if (req.headers['x-mode'] === 'progressive') args.push('--progressive');
         else if (req.headers['x-fast'] === '1') args.push('--fast');
+        // A folder already takes one image per core: slices there are for lossy links only.
+        if (/^[1-9]\d{0,2}$/.test(req.headers['x-slices'] || '')) args.push('--slices', req.headers['x-slices']);
         if (['off', 'auto', 'on'].includes(req.headers['x-grain'])) args.push('--grain', req.headers['x-grain']);
 
         console.log(`Batch: ${exe} ${args.join(' ')}`);
@@ -702,6 +738,9 @@ const server = http.createServer((req, res) => {
                 args.push('--directional');
                 if (req.headers['x-fast'] === '1') args.push('--fast');
             }
+            // Slices: restart points for links that lose packets, and what
+            // lets the encoder use every core on one picture.
+            if (/^(auto|[1-9]\d{0,2})$/.test(req.headers['x-slices'] || '')) args.push('--slices', req.headers['x-slices']);
 
             console.log(`PRS encode for ${inputPath}...`);
             runConverter(res, {
@@ -715,10 +754,16 @@ const server = http.createServer((req, res) => {
     res.end('Not found');
 });
 
-server.listen(PORT, () => {
+// This machine only, unless asked: the page encodes whatever it is sent
+// and has no password. `node server.js --lan` (or NVDR_HOST=0.0.0.0)
+// opens it to the network, for a phone or another computer.
+const HOST = process.env.NVDR_HOST || (process.argv.includes('--lan') ? '0.0.0.0' : '127.0.0.1');
+server.listen(PORT, HOST, () => {
     console.log(`\n==========================================`);
     console.log(`🚀 NVDR server running!`);
     console.log(`➡️  http://localhost:${PORT}/`);
+    console.log(HOST === '127.0.0.1' ? `🔒 só nesta máquina (para abrir na rede: node server.js --lan)`
+                                     : `🌐 aberto na rede em ${HOST}:${PORT}, sem senha`);
     console.log(`🎞️  vídeo: ${GST_LAUNCH} (ou ${FFMPEG})`);
     if (cluster.WORKERS.length) console.log(`🖥️  trechos de vídeo também em: ${cluster.WORKERS.join(', ')}`);
     console.log(`==========================================\n`);

@@ -1,4 +1,5 @@
 #include "nvdrv.h"
+#include "seqpriors.h"
 
 #include <limits.h>
 #include <math.h>
@@ -234,7 +235,7 @@ NvdrvConfig nvdrv_default_config(void) {
      * it. So -1: 24 with blocks of 32 and up, 16 below. */
     c.mv_lambda = -1;
     c.bframes = 7;
-    c.b_q_step = 0.5f;
+    c.b_q_step = 0.65f;   /* see q_for() */
     c.lookahead = 16;
     c.tpl_strength = 1.0f;
     c.tf_radius = 7;
@@ -245,6 +246,7 @@ NvdrvConfig nvdrv_default_config(void) {
      * -0.2 to -0.5% on the long one, nothing either way on the pans, for
      * 6.5% more encoding time. */
     c.refs = 2;
+    c.refs_estimate = 0;
     c.fps = 24;
     return c;
 }
@@ -609,7 +611,13 @@ static int subpel_build_seq(Subpel* s, const NvdrImage* ref) {
     s->Q[0] = s->F;
     const unsigned char* p = ref->pixels;
     int W = s->w, Hh = s->h;
+    /* Rows are independent in both passes, so they are shared among the
+     * threads: the planes are a sixth of encoding a sequence and were
+     * built on one core while the motion search used all of them. */
 #define P(X, Y, C) p[((size_t)clampi((Y), 0, Hh - 1) * W + clampi((X), 0, W - 1)) * 3 + (C)]
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
     for (int r = 0; r < rows; r++) {
         int y = r - SP_PAD - 3;
         for (int x = -SP_PAD; x < W + SP_PAD; x++)
@@ -622,6 +630,9 @@ static int subpel_build_seq(Subpel* s, const NvdrImage* ref) {
     }
 #undef P
     long rs = (long)s->sw * 3;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
     for (int y = -SP_PAD; y < Hh + SP_PAD; y++)
         for (int x = -SP_PAD; x < W + SP_PAD; x++)
             for (int c = 0; c < 3; c++) {
@@ -789,6 +800,62 @@ static void mv_models_init(MvModels* m) {
     for (size_t i = 0; i < sizeof(*m) / sizeof(NvdrProb); i++) p[i] = NVDR_PROB_INIT;
 }
 
+/*
+ * PRIORS
+ * ------
+ * Up to format 21 every group of pictures started each class of frame
+ * (frame_class()) from even odds, every intra frame too, and every
+ * frame's motion field: each paid, in its first symbols, to learn again
+ * what every clip teaches. From format 22 they start from trained models
+ * instead, as a still's slices do (PRIORS in nvdr_models.inc): the
+ * predicted frames from seqpriors.h's table for their class, the intra
+ * frame from the stills' directional table, the field from seqpriors.h's
+ * table for P or B frames. scripts/analysis/seqpriors.c makes
+ * seqpriors.h from what the encoder's runs ended with (NVDRV_DUMP).
+ * Each probability is taken as if SEQ_PRIOR_SEEN symbols had set it.
+ */
+#ifndef SEQ_PRIOR_SEEN
+#define SEQ_PRIOR_SEEN 48
+#endif
+
+/* A motion field's models, P or B (pack_vfield()). */
+typedef struct {
+    MvModels m0, m1;
+    NvdrProb split_m[3], not_bi[3], bwd[3], direct_m[3];
+} FieldModels;
+_Static_assert(sizeof(FieldModels) / sizeof(NvdrProb) == NVDRV_FIELD_PRIOR_COUNT,
+               "seqpriors.h was made for other models: run scripts/analysis/seqpriors.c again");
+/* The class tables are as long as a still's models: checked where an
+ * encoder or decoder opens (nvdr_context_prior_count()). */
+
+/* Even odds, or the prior of a B field (`two`) or a P one. */
+static void field_models_init(FieldModels* m, int priors, int two) {
+    NvdrProb* p = (NvdrProb*)m;
+    const uint8_t* t = NVDRV_FIELD_PRIORS[two ? 1 : 0];
+    for (size_t i = 0; i < sizeof(*m) / sizeof(NvdrProb); i++)
+        p[i] = priors ? ((NvdrProb)t[i] << 7 | 64) | (NvdrProb)SEQ_PRIOR_SEEN << 16 : NVDR_PROB_INIT;
+}
+
+/* Training (scripts/analysis/seqpriors.c): with NVDRV_DUMP set, the
+ * encoder appends what each run of models ended with, as a tag (a frame
+ * class, 0 to 3, then a context; 4 or 5, a P or B field's models) and
+ * the bytes. It then writes format 21, from even odds, so that what it
+ * dumps is what the clips teach and not the tables it would replace:
+ * a model taken from a prior moves away from it slowly. */
+#ifndef NVDR_WASM
+static void prior_dump(int tag, const void* p, size_t n) {
+    const char* path = getenv("NVDRV_DUMP");
+    if (!path) return;
+    FILE* f = fopen(path, "ab");
+    if (!f) return;
+    fwrite(&tag, sizeof(int), 1, f);
+    fwrite(p, n, 1, f);
+    fclose(f);
+}
+#else
+#define prior_dump(tag, p, n) ((void)0)
+#endif
+
 static int median3(int a, int b, int c) {
     if (a > b) { int t = a; a = b; b = t; }
     return c < a ? a : (c > b ? b : c);
@@ -924,6 +991,7 @@ static uint8_t* pack_field(const int16_t* vx, const int16_t* vy, const int16_t* 
 static int unpack_field(const uint8_t* packed, size_t len, int nbx, int nby, const int16_t* mx,
                         const int16_t* my, int esc, int lim, int16_t* vx, int16_t* vy) {
     int nb = nbx * nby;
+    if (nb <= 0) return -1;
     uint8_t* same = (uint8_t*)malloc((size_t)nb);
     if (!same) return -1;
     MvModels m;
@@ -1568,16 +1636,15 @@ static void vf_direct(VfList* l0, VfList* l1, int fx, int fy, int w) {
  * vectors of lists a unit does not use are overwritten with their
  * predictions, as the decoder will see them. */
 static uint8_t* pack_vfield(const Grid* G, const uint8_t* split, const uint8_t* mode,
-                            VfList* l0, VfList* l1, size_t* out_len) {
+                            VfList* l0, VfList* l1, int priors, size_t* out_len) {
     size_t nf = (size_t)G->nfx * G->nfy;
     uint8_t* same = (uint8_t*)calloc(nf * 2, 1);
     if (!same) return NULL;
-    MvModels m0, m1;
-    mv_models_init(&m0); mv_models_init(&m1);
-    NvdrProb split_m[3], not_bi[3], bwd[3], direct_m[3];
-    for (int i = 0; i < 3; i++) split_m[i] = not_bi[i] = bwd[i] = direct_m[i] = NVDR_PROB_INIT;
-    l0->same = same; l0->mm = &m0;
-    if (l1) { l1->same = same + nf; l1->mm = &m1; }
+    FieldModels fm;
+    field_models_init(&fm, priors, mode != NULL);
+    NvdrProb *split_m = fm.split_m, *not_bi = fm.not_bi, *bwd = fm.bwd, *direct_m = fm.direct_m;
+    l0->same = same; l0->mm = &fm.m0;
+    if (l1) { l1->same = same + nf; l1->mm = &fm.m1; }
     uint8_t* dmode = mode ? (uint8_t*)calloc(nf * 2, 1) : NULL;    /* as decoded so far, for contexts */
     uint8_t* direct = dmode ? dmode + nf : NULL;                    /* per cell, whether direct */
     NvdrEncoder enc;
@@ -1607,23 +1674,24 @@ static uint8_t* pack_vfield(const Grid* G, const uint8_t* split, const uint8_t* 
             }
         }
     free(same); free(dmode);
+    prior_dump(mode ? 5 : 4, &fm, sizeof(fm));
     if (nvdr_enc_finish(&enc) != 0) { nvdr_enc_free(&enc); return NULL; }
     *out_len = enc.count;
     return enc.bytes;
 }
 
+/* `priors`: the field starts from them (format 22), not from even odds. */
 static int unpack_vfield(const uint8_t* packed, size_t len, const Grid* G, uint8_t* split, uint8_t* mode,
-                         VfList* l0, VfList* l1) {
+                         VfList* l0, VfList* l1, int priors) {
     size_t nf = (size_t)G->nfx * G->nfy;
     uint8_t* same = (uint8_t*)calloc(nf * 3, 1);    /* list 0's flags, list 1's, the direct flags */
     if (!same) return -1;
-    MvModels m0, m1;
-    mv_models_init(&m0); mv_models_init(&m1);
-    NvdrProb split_m[3], not_bi[3], bwd[3], direct_m[3];
-    for (int i = 0; i < 3; i++) split_m[i] = not_bi[i] = bwd[i] = direct_m[i] = NVDR_PROB_INIT;
+    FieldModels fm;
+    field_models_init(&fm, priors, mode != NULL);
+    NvdrProb *split_m = fm.split_m, *not_bi = fm.not_bi, *bwd = fm.bwd, *direct_m = fm.direct_m;
     uint8_t* direct = same + 2 * nf;
-    l0->same = same; l0->mm = &m0;
-    if (l1) { l1->same = same + nf; l1->mm = &m1; }
+    l0->same = same; l0->mm = &fm.m0;
+    if (l1) { l1->same = same + nf; l1->mm = &fm.m1; }
     if (mode) memset(mode, 0, nf);
     NvdrDecoder dec;
     nvdr_dec_init(&dec, packed, len);
@@ -2156,6 +2224,8 @@ struct NvdrvEncoder {
      * reconstruct() rebuilds them. */
     NvdrContext *ctx[4], *dctx[4];
     NvdrContext *tctx[2], *tdctx[2];   /* scratch, when two ways are compared (code_frame()) */
+    NvdrContext *ictx, *idctx;         /* an intra frame's, from the priors each time */
+    int         priors;                /* format 22; 21 when training (NVDRV_DUMP) */
     /* Searched vectors at block size (s) and half size (h), the chosen
      * field (v), the models' vectors (m) and modes on the half-size grid,
      * and which blocks split. */
@@ -2332,7 +2402,9 @@ int nvdrv_encode_open(NvdrvEncoder** out, const char* path,
         !(e->dctx[0] = nvdr_context_new()) || !(e->dctx[1] = nvdr_context_new()) ||
         !(e->dctx[2] = nvdr_context_new()) || !(e->dctx[3] = nvdr_context_new()) ||
         !(e->tctx[0] = nvdr_context_new()) || !(e->tctx[1] = nvdr_context_new()) ||
-        !(e->tdctx[0] = nvdr_context_new()) || !(e->tdctx[1] = nvdr_context_new())) {
+        !(e->tdctx[0] = nvdr_context_new()) || !(e->tdctx[1] = nvdr_context_new()) ||
+        !(e->ictx = nvdr_context_new()) || !(e->idctx = nvdr_context_new()) ||
+        nvdr_context_prior_count() != NVDRV_CLASS_PRIOR_COUNT) {
         nvdrv_encode_close(e); return -1;
     }
     if (e->cfg.block > 0) {
@@ -2355,11 +2427,14 @@ int nvdrv_encode_open(NvdrvEncoder** out, const char* path,
 
     e->f = fopen(path, "wb");
     if (!e->f) { nvdrv_encode_close(e); return -1; }
+#ifndef NVDR_WASM
+    e->priors = !getenv("NVDRV_DUMP");
+#endif
 
     uint8_t h[NVDRV_HEADER_SIZE];
     memset(h, 0, sizeof(h));
     memcpy(h, NVDRV_MAGIC, 4);
-    h[4] = NVDRV_VERSION;
+    h[4] = (uint8_t)(e->priors ? NVDRV_VERSION : 21);
     put_u16v(h + 6, (uint16_t)width);
     put_u16v(h + 8, (uint16_t)height);
     /* Frame count is patched on close; a stream that never closes still
@@ -2535,11 +2610,17 @@ static int q_for(const NvdrvEncoder* e, int kind, int level) {
     }
     /* P frames coarser than the intra frames unless told otherwise: by
      * 1.2 when every frame is a P frame (on the clean clip that was 0.1 dB
-     * better at equal rate across q 16-40), by 1.4 between B frames (2%
-     * smaller at equal luma on the three test clips than 1.2, 4% than
-     * 1.0). */
+     * better at equal rate across q 16-40), by 1.6 between B frames, and
+     * each level of B frames 1.65 times coarser than the one above
+     * (b_q_step 0.65). Measured again with sequence format 22: against 1.4
+     * and 1.5, 0.9 to 1.8% smaller on the four bench clips; 1.8 and 1.8
+     * went too far on the clean one. Quality falls down a group of
+     * pictures more than AV1's does, and that is right for NVDRV: its
+     * prediction is weaker, so the intra frame and the anchors it is
+     * built from are worth more (NOTEBOOK.md, "Is the intra frame the
+     * gap?"). */
     int pq = e->cfg.pred_q > 0 ? e->cfg.pred_q
-           : e->cfg.bframes > 0 ? (q * 7 + 2) / 5 : (q * 6 + 2) / 5;
+           : e->cfg.bframes > 0 ? (q * 8 + 2) / 5 : (q * 6 + 2) / 5;
     if (kind == NVDRV_PRED || kind == NVDRV_PRED2) return pq;
     return (int)(pq * (1.0f + e->cfg.b_q_step * (float)level) + 0.5f);
 }
@@ -2597,6 +2678,7 @@ typedef struct {
      * chosen leaves none: the encoder's and the decoder's for class fc. */
     NvdrContext *ctx, *dctx;
     double cost;             /* squared error and bits, see code_frame() */
+    int estimate;            /* stop at the prediction, and cost that */
 } Coded;
 
 static void coded_free(Coded* c) {
@@ -2699,18 +2781,30 @@ static int code_as(NvdrvEncoder* e, const NvdrImage* src, int display, int kind,
         if (kind == NVDRV_PRED && block) {
             VfList l0 = { &G, &model0, e->v0x, e->v0y, e->m0x, e->m0y, NULL, NULL, e->t0x, e->t0y, t0ok };
             field = with_models(aff0 ? &model0 : NULL, NULL,
-                                pack_vfield(&G, e->split, NULL, &l0, NULL, &field_len), &field_len);
+                                pack_vfield(&G, e->split, NULL, &l0, NULL, e->priors, &field_len), &field_len);
         } else if (two) {
             VfList l0 = { &G, &model0, e->v0x, e->v0y, e->m0x, e->m0y, NULL, NULL, e->t0x, e->t0y, t0ok };
             VfList l1 = { &G, &model1, e->v1x, e->v1y, e->m1x, e->m1y, NULL, NULL, e->t1x, e->t1y, t1ok };
             field = with_models(aff0 ? &model0 : NULL, aff1 ? &model1 : NULL,
-                                pack_vfield(&G, e->split, e->mode, &l0, &l1, &field_len), &field_len);
+                                pack_vfield(&G, e->split, e->mode, &l0, &l1, e->priors, &field_len), &field_len);
         }
         if (block && !field) return -1;
     }
 
     NvdrConfig fcfg = e->cfg.frame;
     fcfg.q = q_for(e, kind, level);
+    if (out->estimate) {
+        /* What the prediction leaves, which the picture then pays for in
+         * bits or keeps as error, and what the field costs to send. */
+        double sse = 0.0;
+        for (size_t i = 0; i < npx; i++) {
+            int d = (int)src->pixels[i] - (int)ref->pixels[i];
+            sse += d * d;
+        }
+        out->cost = sse / 3.0 + e->cfg.frame.lambda_k * (double)fcfg.q * fcfg.q * 8.0 * (double)field_len;
+        free(field);
+        return 0;
+    }
     fcfg.tile_q = kind == NVDRV_INTRA && e->use_tile_q ? e->tile_q : NULL;
     if (kind != NVDRV_INTRA) {
         /*
@@ -2753,11 +2847,21 @@ static int code_as(NvdrvEncoder* e, const NvdrImage* src, int display, int kind,
     if (fc >= 0) {
         int g = gop_of(&e->gops, display);
         if (e->ctx_gop[fc] != g) {
-            nvdr_context_reset(e->ctx[fc]); nvdr_context_reset(e->dctx[fc]);
+            if (e->ctx_gop[fc] >= 0) prior_dump(fc, e->ctx[fc], nvdr_context_size());
+            if (e->priors) {
+                nvdr_context_prior_table(e->ctx[fc], NVDRV_CLASS_PRIORS[fc], SEQ_PRIOR_SEEN);
+                nvdr_context_prior_table(e->dctx[fc], NVDRV_CLASS_PRIORS[fc], SEQ_PRIOR_SEEN);
+            } else {
+                nvdr_context_reset(e->ctx[fc]); nvdr_context_reset(e->dctx[fc]);
+            }
             e->ctx_gop[fc] = g;
         }
+    } else if (e->priors) {
+        nvdr_context_prior(e->ictx, 1, SEQ_PRIOR_SEEN);
+        nvdr_context_prior(e->idctx, 1, SEQ_PRIOR_SEEN);
     }
-    NvdrContext *ectx = fc >= 0 ? e->ctx[fc] : NULL, *dctx = fc >= 0 ? e->dctx[fc] : NULL;
+    NvdrContext *ectx = fc >= 0 ? e->ctx[fc] : e->priors ? e->ictx : NULL;
+    NvdrContext *dctx = fc >= 0 ? e->dctx[fc] : e->priors ? e->idctx : NULL;
     if (out->ctx && fc >= 0) {
         nvdr_context_copy(out->ctx, ectx); ectx = out->ctx;
         nvdr_context_copy(out->dctx, dctx); dctx = out->dctx;
@@ -2814,6 +2918,22 @@ static int code_frame(NvdrvEncoder* e, const NvdrImage* src, int display, int fo
     Coded c[2];
     memset(c, 0, sizeof(c));
     int pick = 0, rc;
+    if (older >= 0 && e->cfg.refs_estimate) {
+        /* The two ways as far as their predictions, and only the one that
+         * leaves less coded, where the frame was otherwise coded both
+         * ways: it keeps most of what two anchors gain on one clip and two
+         * thirds on another, and saves almost no time, the search being
+         * where the time is (NOTEBOOK.md, "P frames from two anchors"). */
+        Coded t[2];
+        memset(t, 0, sizeof(t));
+        t[0].estimate = t[1].estimate = 1;
+        t[0].ctx = e->tctx[0]; t[1].ctx = e->tctx[1];   /* so that a cut reports itself */
+        rc = code_as(e, src, display, NVDRV_PRED2, before, older, level, &t[1]);
+        if (rc == 0) rc = code_as(e, src, display, NVDRV_PRED, before, -1, level, &t[0]);
+        if (rc < 0) return -1;
+        if (rc == 0 && t[1].cost < t[0].cost) { kind = NVDRV_PRED2; after = older; }
+        older = -1;
+    }
     if (older >= 0) {
         c[0].ctx = e->tctx[0]; c[0].dctx = e->tdctx[0];
         c[1].ctx = e->tctx[1]; c[1].dctx = e->tdctx[1];
@@ -3385,8 +3505,10 @@ int nvdrv_encode_close(NvdrvEncoder* e) {
     free(e->mode); free(e->split);
     free(e->t0x); free(e->t0y); free(e->t1x); free(e->t1y); free(e->t0ok); free(e->t1ok);
     free(e->tile_q);
+    for (int i = 0; i < 4; i++) if (e->ctx[i] && e->ctx_gop[i] >= 0) prior_dump(i, e->ctx[i], nvdr_context_size());
     for (int i = 0; i < 4; i++) { nvdr_context_free(e->ctx[i]); nvdr_context_free(e->dctx[i]); }
     for (int i = 0; i < 2; i++) { nvdr_context_free(e->tctx[i]); nvdr_context_free(e->tdctx[i]); }
+    nvdr_context_free(e->ictx); nvdr_context_free(e->idctx);
     free(e);
     return rc;
 }
@@ -3409,8 +3531,10 @@ struct NvdrvDecoder {
     int       ended;
     NvdrImage pred, err;
     NvdrContext* ctx[4];     /* the models frames left, per class: see code_frame() */
+    NvdrContext* ictx;       /* an intra frame's (format 22) */
 };
 
+#ifndef NVDR_WASM
 int nvdrv_decode_open(NvdrvDecoder** out, const char* path, NvdrvInfo* info) {
     *out = NULL;
     FILE* f = fopen(path, "rb");
@@ -3424,6 +3548,13 @@ int nvdrv_decode_open(NvdrvDecoder** out, const char* path, NvdrvInfo* info) {
     if (!data) { fclose(f); return -1; }
     size_t got = fread(data, 1, (size_t)size, f);
     fclose(f);
+    return nvdrv_decode_open_mem(out, data, got, info);
+}
+#endif
+
+int nvdrv_decode_open_mem(NvdrvDecoder** out, uint8_t* data, size_t got, NvdrvInfo* info) {
+    *out = NULL;
+    if (!data) return -1;
     if (got < NVDRV_HEADER_SIZE ||
         memcmp(data, NVDRV_MAGIC, 4) != 0 || data[4] < 20 || data[4] > NVDRV_VERSION) {
         free(data); return -1;
@@ -3445,7 +3576,8 @@ int nvdrv_decode_open(NvdrvDecoder** out, const char* path, NvdrvInfo* info) {
         alloc_image(&d->pred, d->width, d->height) != 0 ||
         alloc_image(&d->err, d->width, d->height) != 0 ||
         !(d->ctx[0] = nvdr_context_new()) || !(d->ctx[1] = nvdr_context_new()) ||
-        !(d->ctx[2] = nvdr_context_new()) || !(d->ctx[3] = nvdr_context_new())) {
+        !(d->ctx[2] = nvdr_context_new()) || !(d->ctx[3] = nvdr_context_new()) ||
+        !(d->ictx = nvdr_context_new()) || nvdr_context_prior_count() != NVDRV_CLASS_PRIOR_COUNT) {
         nvdrv_decode_close(d); return -1;
     }
     if (info) {
@@ -3467,6 +3599,8 @@ static int decode_one(NvdrvDecoder* d) {
     size_t avail = d->size - d->pos, at = 0;
     int a = h[at++];
     int kind = a & 3, flags = (a >> 2) & 7, has_field = (a >> 5) & 1, changed = (a >> 6) & 1;
+    /* The frames end where a sound track begins (SOUND in nvdrv.h). */
+    if (a == NVDRV_SOUND_MARK) return 0;
     if (a >> 7) return -1;
     /* A header cut short ends the stream; one that makes no sense is damage. */
     uint32_t u;
@@ -3606,12 +3740,12 @@ static int decode_one(NvdrvDecoder* d) {
              * not from their subpixel planes as the encoder makes it:
              * the same pixels, for a fraction of the work. */
             if (kind == NVDRV_PRED) {
-                if (unpack_vfield(fp + head, field_len - head, &G, split, NULL, &l0, NULL) == 0) {
+                if (unpack_vfield(fp + head, field_len - head, &G, split, NULL, &l0, NULL, d->version >= 22) == 0) {
                     mc_predict_frame(d->dpb[before].img.pixels, NULL, d->pred.pixels, NULL, d->width, d->height,
                                      G.g, G.nfx, G.nfy, v, v + nb, NULL, NULL, NULL, (flags & FRAME_OBMC) != 0);
                     rc = 0;
                 }
-            } else if (unpack_vfield(fp + head, field_len - head, &G, split, mode, &l0, &l1) == 0) {
+            } else if (unpack_vfield(fp + head, field_len - head, &G, split, mode, &l0, &l1, d->version >= 22) == 0) {
                 mc_predict_frame(d->dpb[before].img.pixels, d->dpb[after].img.pixels, d->pred.pixels, d->err.pixels,
                                  d->width, d->height, G.g, G.nfx, G.nfy, v, v + nb, v + 2 * nb, v + 3 * nb, mode,
                                  (flags & FRAME_OBMC) != 0);
@@ -3646,12 +3780,18 @@ static int decode_one(NvdrvDecoder* d) {
     if (alloc_image(&s->img, d->width, d->height) != 0) { slot_free(s); return -1; }
     /* A frame cut before its colour layer has no picture yet: the stream
      * ends there, it is not damaged. */
+    NvdrContext* fctx = fc >= 0 ? d->ctx[fc] : NULL;
     if (kind == NVDRV_INTRA) {
         if (d->version < 21) for (int i = 0; i < 4; i++) nvdr_context_reset(d->ctx[i]);
         gops_add(&d->gops, display);
+        if (d->version >= 22) { nvdr_context_prior(d->ictx, 1, SEQ_PRIOR_SEEN); fctx = d->ictx; }
     } else if (d->version >= 21) {
         int g = gop_of(&d->gops, display);
-        if (d->ctx_gop[fc] != g) { nvdr_context_reset(d->ctx[fc]); d->ctx_gop[fc] = g; }
+        if (d->ctx_gop[fc] != g) {
+            if (d->version >= 22) nvdr_context_prior_table(d->ctx[fc], NVDRV_CLASS_PRIORS[fc], SEQ_PRIOR_SEEN);
+            else nvdr_context_reset(d->ctx[fc]);
+            d->ctx_gop[fc] = g;
+        }
     }
     size_t clen = 0;
     int damaged = 0;
@@ -3660,7 +3800,7 @@ static int decode_one(NvdrvDecoder* d) {
         slot_free(s);
         return partial && !damaged ? 0 : -1;
     }
-    int rc = reconstruct(cont, clen, kind == NVDRV_INTRA ? NULL : ref, &s->img, fc >= 0 ? d->ctx[fc] : NULL);
+    int rc = reconstruct(cont, clen, kind == NVDRV_INTRA ? NULL : ref, &s->img, fctx);
     free(cont);
     if (rc != 0) {
         slot_free(s);
@@ -3721,6 +3861,7 @@ void nvdrv_decode_close(NvdrvDecoder* d) {
     free(d->pred.pixels);
     free(d->err.pixels);
     for (int i = 0; i < 4; i++) nvdr_context_free(d->ctx[i]);
+    nvdr_context_free(d->ictx);
     free(d);
 }
 
