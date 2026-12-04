@@ -2,7 +2,8 @@
 
 Um guia para entender o que existe aqui, como as peças se encaixam e onde
 cada uma está. Para o passo a passo de uso, veja o `GUIA.md`; para as
-medições e o porquê de cada decisão, o `NOTEBOOK.md`.
+medições e o porquê de cada decisão, o `NOTEBOOK.md`; para os caminhos
+pelo código desenhados como diagramas de sequência, o `FLUXOS.md`.
 
 ---
 

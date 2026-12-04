@@ -117,6 +117,8 @@ ranges that never arrived (`nvdr_decode --missing`, `decode()`'s
 - `PROJETO.md` — the project taken apart piece by piece, in plain
   Portuguese: the place to start.
 - `GUIA.md` — how to build, run and test everything, in Portuguese.
+- `FLUXOS.md` — the main paths through the code as sequence diagrams
+  (encoding, decoding in the browser, video, the network), in Portuguese.
 - `NOTEBOOK.md` — the measurements, in the order they were made, with
   what was tried and left out. The formats are specified there and in
   the headers: `src/nvdr.h`, `src/nvdrv.h`, `src/nvda.h`.

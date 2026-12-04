@@ -528,7 +528,8 @@ function addSound(input, outPath, seconds, done) {
 function handleVideo(req, res) {
     const seconds = intHeader(req, 'x-seconds', 5, 1, 30);
     const maxWidth = intHeader(req, 'x-max-width', 1280, 64, 3840);
-    // The intra frames' step; predicted frames take 1.2 times it. 17 is
+    // The intra frames' step; P frames take 1.6 times it and each level of
+    // B frames 1.65 times more (q_for() in nvdrv.c). 17 is
     // the page's "Alta": the encoder's own default of 24 left grass and
     // skin visibly soft on a 720p clip.
     const q = intHeader(req, 'x-q', 17, 4, 200);
