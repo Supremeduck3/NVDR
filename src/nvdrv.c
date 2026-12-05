@@ -611,44 +611,66 @@ static int subpel_build_seq(Subpel* s, const NvdrImage* ref) {
     s->Q[0] = s->F;
     const unsigned char* p = ref->pixels;
     int W = s->w, Hh = s->h;
+    long rs = (long)s->sw * 3;
     /* Rows are independent in both passes, so they are shared among the
      * threads: the planes are a sixth of encoding a sequence and were
-     * built on one core while the motion search used all of them. */
-#define P(X, Y, C) p[((size_t)clampi((Y), 0, Hh - 1) * W + clampi((X), 0, W - 1)) * 3 + (C)]
+     * built on one core while the motion search used all of them. Each
+     * row is first laid out with its edges repeated as far as the taps
+     * reach, so every filter below is a straight run over a row, which
+     * the compiler vectorises; the sums are the ones the taps always
+     * gave, so the planes are the same to the byte. */
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel
 #endif
-    for (int r = 0; r < rows; r++) {
-        int y = r - SP_PAD - 3;
-        for (int x = -SP_PAD; x < W + SP_PAD; x++)
-            for (int c = 0; c < 3; c++)
-                for (int fx = 0; fx < 4; fx++) {
-                    int a = 0;
-                    for (int t = 0; t < 8; t++) a += DCTIF[fx][t] * P(x + t - 3, y, c);
-                    hs[fx * plane + ((size_t)r * s->sw + (x + SP_PAD)) * 3 + c] = (int16_t)a;
-                }
+    {
+        uint8_t* line = (uint8_t*)malloc((size_t)(s->sw + 8) * 3);
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (int r = 0; r < rows; r++) {
+            if (!line) continue;
+            int y = clampi(r - SP_PAD - 3, 0, Hh - 1);
+            const unsigned char* src = p + (size_t)y * W * 3;
+            /* line[(x + SP_PAD + 3) * 3 + c] is pixel x, for x from -SP_PAD - 3 on */
+            for (int x = -SP_PAD - 3; x < W + SP_PAD + 5; x++) {
+                const unsigned char* q = src + (size_t)clampi(x, 0, W - 1) * 3;
+                uint8_t* o = line + (size_t)(x + SP_PAD + 3) * 3;
+                o[0] = q[0]; o[1] = q[1]; o[2] = q[2];
+            }
+            int16_t* h0 = hs + (size_t)r * rs;
+            for (long i = 0; i < rs; i++) h0[i] = (int16_t)(64 * line[i + 9]);
+            for (int fx = 1; fx < 4; fx++) {
+                const int* D = DCTIF[fx];
+                int16_t* o = hs + fx * plane + (size_t)r * rs;
+                for (long i = 0; i < rs; i++)
+                    o[i] = (int16_t)(D[0] * line[i] + D[1] * line[i + 3] + D[2] * line[i + 6] + D[3] * line[i + 9] +
+                                     D[4] * line[i + 12] + D[5] * line[i + 15] + D[6] * line[i + 18] + D[7] * line[i + 21]);
+            }
+        }
+        free(line);
     }
-#undef P
-    long rs = (long)s->sw * 3;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-    for (int y = -SP_PAD; y < Hh + SP_PAD; y++)
-        for (int x = -SP_PAD; x < W + SP_PAD; x++)
-            for (int c = 0; c < 3; c++) {
-                size_t at = sp_at(s, x, y) + c;
-                for (int fx = 0; fx < 4; fx++) {
-                    const int16_t* col = hs + fx * plane + ((size_t)(y + SP_PAD + 3) * s->sw + (x + SP_PAD)) * 3 + c;
-                    s->Q[fx][at] = (uint8_t)clip8i((col[0] + 32) >> 6);    /* Q[0]: 64p, so p */
-                    for (int fy = 1; fy < 4; fy++) {
-                        int a = 0;
-                        for (int t = 0; t < 8; t++) a += DCTIF[fy][t] * col[(t - 3) * rs];
-                        /* Down a column of whole pixels the sums are 64p:
-                         * (64a + 2048) >> 12 is (a + 32) >> 6. */
-                        s->Q[fy * 4 + fx][at] = (uint8_t)clip8i((a + 2048) >> 12);
-                    }
+    for (int y = -SP_PAD; y < Hh + SP_PAD; y++) {
+        size_t at = sp_at(s, -SP_PAD, y);
+        for (int fx = 0; fx < 4; fx++) {
+            const int16_t* col = hs + fx * plane + (size_t)(y + SP_PAD + 3) * rs;
+            uint8_t* q0 = s->Q[fx] + at;
+            for (long i = 0; i < rs; i++) q0[i] = (uint8_t)clip8i((col[i] + 32) >> 6);    /* Q[0]: 64p, so p */
+            for (int fy = 1; fy < 4; fy++) {
+                const int* D = DCTIF[fy];
+                uint8_t* q = s->Q[fy * 4 + fx] + at;
+                /* Down a column of whole pixels the sums are 64p:
+                 * (64a + 2048) >> 12 is (a + 32) >> 6. */
+                for (long i = 0; i < rs; i++) {
+                    int a = D[0] * col[i - 3 * rs] + D[1] * col[i - 2 * rs] + D[2] * col[i - rs] + D[3] * col[i] +
+                            D[4] * col[i + rs] + D[5] * col[i + 2 * rs] + D[6] * col[i + 3 * rs] + D[7] * col[i + 4 * rs];
+                    q[i] = (uint8_t)clip8i((a + 2048) >> 12);
                 }
             }
+        }
+    }
     free(hs);
     return 0;
 }
@@ -1378,23 +1400,6 @@ static void obmc_apply(const Grid* G, const Motion* M, NvdrImage* dst) {
         }
 }
 
-/* One channel of obmc_apply's result at (x, y), alone: a pixel is only
- * blended by its own cell's passes, in the same order. */
-static int obmc_blend(const Grid* G, const Motion* M, const uint8_t* mask, int L, int x, int y, int c, int p) {
-    int g = G->g, fx = x / g, fy = y / g, b = fy * G->nfx + fx, x0 = fx * g, y0 = fy * g;
-    int bw = G->w - x0 < g ? G->w - x0 : g, bh = G->h - y0 < g ? G->h - y0 : g;
-    for (int side = 0; side < 4; side++) {
-        int n, d, extent;
-        if (side == 0) { if (fy == 0) continue; n = b - G->nfx; d = y - y0; extent = bh; }
-        else if (side == 1) { if (fy + 1 >= G->nfy) continue; n = b + G->nfx; d = y0 + bh - 1 - y; extent = bh; }
-        else if (side == 2) { if (fx == 0) continue; n = b - 1; d = x - x0; extent = bw; }
-        else { if (fx + 1 >= G->nfx) continue; n = b + 1; d = x0 + bw - 1 - x; extent = bw; }
-        if (d >= (L < extent ? L : extent) || mask[d] == 64 || motion_same(M, b, n)) continue;
-        p = (mask[d] * p + (64 - mask[d]) * motion_sample(M, n, x, y, c) + 32) >> 6;
-    }
-    return p;
-}
-
 /* Absolute error of the overlapped prediction against `cur` over a
  * rectangle, stopping once past `limit`. */
 /* A row of cells' own predictions, n pixels from (x, y): motion_sample()
@@ -1414,19 +1419,77 @@ static void motion_row(const Grid* G, const Motion* M, int x, int y, int n, int*
     }
 }
 
+/* Cell n's own prediction for n pixels of row y from x: motion_sample()
+ * a run at a time. */
+static void cell_run(const Motion* M, int n, int x, int y, int len, int* out) {
+    int pa[ROW_MAX], pb[ROW_MAX];
+    int md = M->mode ? M->mode[n] : MODE_FWD;
+    if (md != MODE_BWD) qrow(M->r0, x, y, M->v0x[n], M->v0y[n], len, pa);
+    if (md != MODE_FWD) qrow(M->r1, x, y, M->v1x[n], M->v1y[n], len, pb);
+    for (int k = 0; k < 3 * len; k++)
+        out[k] = md == MODE_FWD ? pa[k] : md == MODE_BWD ? pb[k] : (pa[k] + pb[k] + 1) >> 1;
+}
+
+/* What obmc_blend() gives every pixel, a row at a time: for each cell the
+ * row crosses, which of its sides blend is decided once, and the
+ * neighbours' predictions are read as runs. The sides are applied in
+ * obmc_blend()'s order, above, below, left, right, so every pixel comes
+ * out the same. */
 static int obmc_sad(const Grid* G, const Motion* M, const NvdrImage* cur,
                     int x0, int y0, int x1, int y1, int limit) {
-    int L = G->g / 2 > 0 ? G->g / 2 : 1, acc = 0;
+    int L = G->g / 2 > 0 ? G->g / 2 : 1, acc = 0, g = G->g;
     const uint8_t* mask = obmc_mask(L);
-    int own[ROW_MAX];
+    int own[ROW_MAX], nb[ROW_MAX];
     for (int y = y0; y < y1; y++) {
         const unsigned char* a = cur->pixels + ((size_t)y * cur->width + x0) * 3;
         motion_row(G, M, x0, y, x1 - x0, own);
-        for (int x = x0; x < x1; x++, a += 3)
-            for (int c = 0; c < 3; c++) {
-                int d = a[c] - obmc_blend(G, M, mask, L, x, y, c, own[3 * (x - x0) + c]);
-                acc += d < 0 ? -d : d;
+        int fy = y / g, cy0 = fy * g, bh = G->h - cy0 < g ? G->h - cy0 : g;
+        for (int fx = x0 / g; fx * g < x1; fx++) {
+            int b = fy * G->nfx + fx, cx0 = fx * g, bw = G->w - cx0 < g ? G->w - cx0 : g;
+            int xs = cx0 > x0 ? cx0 : x0, xe = cx0 + bw < x1 ? cx0 + bw : x1;
+            int* o = own + 3 * (xs - x0);
+            /* above and below: every pixel of the row in this cell, or none */
+            for (int side = 0; side < 2; side++) {
+                int n, d;
+                if (side == 0) { if (fy == 0) continue; n = b - G->nfx; d = y - cy0; }
+                else { if (fy + 1 >= G->nfy) continue; n = b + G->nfx; d = cy0 + bh - 1 - y; }
+                if (d >= (L < bh ? L : bh) || mask[d] == 64 || motion_same(M, b, n)) continue;
+                int m = mask[d];
+                cell_run(M, n, xs, y, xe - xs, nb);
+                for (int k = 0; k < 3 * (xe - xs); k++) o[k] = (m * o[k] + (64 - m) * nb[k] + 32) >> 6;
             }
+            /* left and right: the pixels within L of that edge */
+            int lim = L < bw ? L : bw;
+            if (fx > 0 && !motion_same(M, b, b - 1)) {
+                int e = cx0 + lim < xe ? cx0 + lim : xe;
+                if (e > xs) {
+                    cell_run(M, b - 1, xs, y, e - xs, nb);
+                    for (int x = xs; x < e; x++) {
+                        int m = mask[x - cx0];
+                        if (m == 64) continue;
+                        for (int c = 0; c < 3; c++) {
+                            int* q = own + 3 * (x - x0) + c;
+                            *q = (m * *q + (64 - m) * nb[3 * (x - xs) + c] + 32) >> 6;
+                        }
+                    }
+                }
+            }
+            if (fx + 1 < G->nfx && !motion_same(M, b, b + 1)) {
+                int s0 = cx0 + bw - lim > xs ? cx0 + bw - lim : xs;
+                if (xe > s0) {
+                    cell_run(M, b + 1, s0, y, xe - s0, nb);
+                    for (int x = s0; x < xe; x++) {
+                        int m = mask[cx0 + bw - 1 - x];
+                        if (m == 64) continue;
+                        for (int c = 0; c < 3; c++) {
+                            int* q = own + 3 * (x - x0) + c;
+                            *q = (m * *q + (64 - m) * nb[3 * (x - s0) + c] + 32) >> 6;
+                        }
+                    }
+                }
+            }
+        }
+        for (int k = 0; k < 3 * (x1 - x0); k++) { int d = a[k] - own[k]; acc += d < 0 ? -d : d; }
         if (acc >= limit) return acc;
     }
     return acc;
