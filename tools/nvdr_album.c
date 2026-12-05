@@ -58,6 +58,8 @@ static int pack(int argc, char** argv) {
     NvdrConfig cfg = nvdr_default_config();
     cfg.palette = 1;   /* a drawing among the photos is coded as one (container 20) */
     cfg.lossless = NVDR_LOSSLESS_AUTO;   /* or exactly (container 21) */
+    cfg.aq = NVDR_AQ_DEFAULT;   /* tuned for the eye (NOTEBOOK.md, "Perceptual quality") */
+    cfg.hf_weight = NVDR_HF_DEFAULT;
     NvdaOptions opt = nvda_default_options();
     const char* out = argv[2];
     int reorder = 0;

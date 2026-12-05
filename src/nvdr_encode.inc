@@ -39,6 +39,7 @@ typedef struct {
     int            tiles_x;
     double         deadzone;
     int            rdoq;
+    double         hf;          /* rdoq()'s frequency weighting, 0 for none */
     ColourModels   cm;
     TextureModels  tm;           /* the low band */
     TextureModels  tm2;          /* the high band */
@@ -98,7 +99,7 @@ static int quantise(double v, double dz) {
 #define RDOQ_RESIDUAL 0.6
 #define RDOQ_KEEP     4
 static void rdoq(const TextureModels* m, int sc, int c, const double* v, int* lv,
-                 int start, int end, double lam, int keep);
+                 int start, int end, double lam, int keep, double hf);
 
 /* dir_predict(), from the leaf's cache when it is the leaf being tried. */
 static void pred_cached(Enc* e, const Canvas* cv, int c, int x, int y, int w, int h, int mode, int* pr) {
@@ -174,7 +175,7 @@ static double leaf_levels(Enc* e, int x, int y, int w, int h, int skip, int mode
             for (int i = t0; i < count; i++) v[i] = co[scan_pos[sh][i]] / step;
             if (e->rdoq && !(e->estimate && e->fast_rank)) {
                 double lam = P->lambda_base / ((double)e->base_step[cv->comp0 + c] * e->base_step[cv->comp0 + c]) * RDOQ_PICTURE;
-                rdoq(&e->tm, sh, cv->comp0 + c, v, lv[c], t0, count, lam, RDOQ_KEEP);
+                rdoq(&e->tm, sh, cv->comp0 + c, v, lv[c], t0, count, lam, RDOQ_KEEP, e->hf);
             } else
                 for (int i = t0; i < count; i++) lv[c][i] = quantise(v[i], e->deadzone);
             for (int i = t0; i < count; i++) nonzero |= lv[c][i];
@@ -507,6 +508,14 @@ static void load_block(Canvas* cv, int x, int y, int n, const uint8_t* buf) {
  *
  * Errors are in units of the step squared, so lambda there is the tree's
  * lambda over the step squared, the same at every step.
+ *
+ * With `hf` (the config's hf_weight), the error of the coefficient at
+ * horizontal and vertical frequency u/w, v/h (0 to 1) weighs
+ * 1 / (1 + hf (u^2 + v^2)): the eye sees fine detail less than coarse,
+ * so a high-frequency level that is barely worth its bits goes, as a
+ * JPEG table or an HEVC scaling list would drop it. Only the encoder's
+ * choice changes; the decoder dequantises as ever. See NOTEBOOK.md,
+ * "Perceptual quality".
  */
 /* The tree's lambda scaled for levels, swept from 0.4 to 1.5 on five
  * photographs (BD-rate against AV1's and x265's intra frames) and three
@@ -532,7 +541,7 @@ static double rd_mag_bits(const TextureModels* m, int c, int g, int a) {
 }
 
 static void rdoq(const TextureModels* m, int sc, int c, const double* v, int* lv,
-                 int start, int end, double lam, int keep) {
+                 int start, int end, double lam, int keep, double hf) {
     double cost[NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];    /* coded cost of each position */
     double drop[NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];    /* its error if dropped */
     int g = 0, mc = SHAPE_MC[sc], w = SHAPE_W[sc];
@@ -544,7 +553,12 @@ static void rdoq(const TextureModels* m, int sc, int c, const double* v, int* lv
         int pc = scan_ctx[sc][i], t = nb_mag(grid, w, p), sp = sig_ctx(sc, i, t);
         int l = (int)(a + 0.5);
         if (l > COEF_MAX) l = COEF_MAX;
-        drop[i] = a * a;
+        double W = 1.0;
+        if (hf > 0) {
+            double u = (double)(p % w) / w, f = (double)(p / w) / SHAPE_H[sc];
+            W = 1.0 / (1.0 + hf * (u * u + f * f));
+        }
+        drop[i] = W * a * a;
         double zero_bits = i < end - 1 ? rd_bit(&m->sig[mc][c][sp], 0) : 0.0;
         double best = drop[i] + lam * zero_bits;
         int bl = 0;
@@ -557,14 +571,14 @@ static void rdoq(const TextureModels* m, int sc, int c, const double* v, int* lv
             double bits = bl ? rd_mag_bits(m, c, gt1_ctx(t, g), bl) + 1.0 +
                                (i < end - 1 ? rd_bit(&m->sig[mc][c][sp], 1) + rd_bit(&m->last[mc][c][pc], 0) : 0.0)
                              : zero_bits;
-            cost[i] = (a - bl) * (a - bl) + lam * bits;
+            cost[i] = W * (a - bl) * (a - bl) + lam * bits;
             if (bl > 1) g++;
             continue;
         }
         for (int lvl = l; lvl >= 1 && lvl >= l - 1; lvl--) {
             double bits = rd_mag_bits(m, c, gt1_ctx(t, g), lvl) + 1.0;
             if (i < end - 1) bits += rd_bit(&m->sig[mc][c][sp], 1) + rd_bit(&m->last[mc][c][pc], 0);
-            double j = (a - lvl) * (a - lvl) + lam * bits;
+            double j = W * (a - lvl) * (a - lvl) + lam * bits;
             if (j < best) { best = j; bl = lvl; }
         }
         lv[i] = v[i] < 0 ? -bl : bl;
@@ -657,8 +671,9 @@ static void precompute_row(Enc* e, int ty) {
                      * 1s turned the gate's gradient into bands (-6 dB for
                      * 18% of its bytes). */
                     int keep = cv->fixed_pred || cv->inter ? 0 : RDOQ_KEEP;
-                    rdoq(&e->tm, s, cv->comp0 + c, v, q, 1, at < count ? at : count, lam, keep);
-                    if (at < count) rdoq(&e->tm2, s, cv->comp0 + c, v, q, at, count, lam, keep);
+                    double hf = cv->fixed_pred || cv->inter ? 0.0 : e->hf;
+                    rdoq(&e->tm, s, cv->comp0 + c, v, q, 1, at < count ? at : count, lam, keep, hf);
+                    if (at < count) rdoq(&e->tm2, s, cv->comp0 + c, v, q, at, count, lam, keep, hf);
                     for (int i = 1; i < count; i++) nonzero |= q[i];
                 } else
                     for (int i = 1; i < count; i++) {
@@ -1083,6 +1098,7 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
     e.tx_modes = cfg.tx_modes;
     e.fast_rank = cfg.fast_rank;
     e.rdoq = cfg.rdoq;
+    e.hf = cfg.residual || cfg.base || !(cfg.hf_weight > 0) ? 0.0 : cfg.hf_weight;
     double lambda = cfg.lambda_k * (double)cfg.q * cfg.q;
     for (int k = 0; k < e.nparts; k++) {
         /* A colour sample at half size stands for four pixels: its error
@@ -1444,8 +1460,11 @@ static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* im
      * nothing to do with colour (a sequence's intra frame, refined where
      * it is reused, came out 4:2:0 on the gate's saturated drawing and
      * lost 5 dB of RGB), so the mode is chosen without them and then
-     * coded with them. */
-    if (cfg.tile_q && !ctx) {
+     * coded with them. ADAPTIVE QUANTISATION's milder offsets choose it as
+     * they are: one sample in six then picks the other mode at some q
+     * (2.6% on it by SSIMULACRA2, 0.4% on the mean), where choosing
+     * without them is a third encode, 1.5 to 1.9 times the time. */
+    if (cfg.tile_q && !ctx && !(cfg.aq > 0)) {
         NvdrConfig plain = cfg;
         plain.tile_q = NULL;
         uint8_t* trial = NULL;
@@ -1576,21 +1595,79 @@ int nvdr_encode_mem_ctx(uint8_t** out_buf, size_t* out_len, const NvdrImage* img
     return 0;
 }
 
+/* ADAPTIVE QUANTISATION. The eye misses error where a picture is busy
+ * and sees it where it is smooth, so each tile's step is moved off the
+ * picture's by how far the tile's activity is from the picture's mean:
+ * `aq` sixths of a doubling for each doubling of the variance of its 8x8
+ * luma blocks (their mean log2), carried in the tile offsets (tile_q)
+ * the decoder already reads. See NOTEBOOK.md, "Perceptual quality". */
+static int8_t* aq_offsets(const NvdrImage* img, int tile, float strength) {
+    int tx = (img->width + tile - 1) / tile, ty = (img->height + tile - 1) / tile;
+    size_t nt = (size_t)tx * ty;
+    int8_t* tq = (int8_t*)calloc(nt, 1);
+    double* act = (double*)calloc(nt, sizeof(double));
+    int* cnt = (int*)calloc(nt, sizeof(int));
+    if (!tq || !act || !cnt) { free(tq); free(act); free(cnt); return NULL; }
+    double mean = 0;
+    int nb = 0;
+    for (int by = 0; by + 8 <= img->height; by += 8)
+        for (int bx = 0; bx + 8 <= img->width; bx += 8) {
+            double s1 = 0, s2 = 0;
+            for (int y = 0; y < 8; y++) {
+                const unsigned char* p = img->pixels + 3 * ((size_t)(by + y) * img->width + bx);
+                for (int x = 0; x < 8; x++, p += 3) {
+                    double v = .299 * p[0] + .587 * p[1] + .114 * p[2];
+                    s1 += v; s2 += v * v;
+                }
+            }
+            double l = log2((s2 - s1 * s1 / 64) / 64 + 1.0);
+            size_t t = (size_t)(by / tile) * tx + bx / tile;
+            act[t] += l; cnt[t]++;
+            mean += l; nb++;
+        }
+    if (nb) {
+        mean /= nb;
+        for (size_t t = 0; t < nt; t++) {
+            if (!cnt[t]) continue;
+            long v = lrint(strength * (act[t] / cnt[t] - mean));
+            tq[t] = (int8_t)(v < -TQ_MAX ? -TQ_MAX : v > TQ_MAX ? TQ_MAX : v);
+        }
+    }
+    free(act); free(cnt);
+    return tq;
+}
+
+/* encode_chroma(), with the tile offsets of ADAPTIVE QUANTISATION when
+ * asked for and nothing else sets them. */
+static int encode_aq(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
+                     const NvdrConfig* cfg_in, NvdrHeader* hdr_out, NvdrContext* ctx) {
+    if (!(cfg_in->aq > 0) || cfg_in->tile_q || cfg_in->residual || cfg_in->base || ctx || !img->pixels)
+        return encode_chroma(out_buf, out_len, img, cfg_in, hdr_out, ctx);
+    NvdrConfig cfg = *cfg_in;
+    if (!valid_block(cfg.max_block)) cfg.max_block = NVDR_MAX_BLOCK;
+    int8_t* tq = aq_offsets(img, cfg.max_block, cfg.aq);
+    if (!tq) return -1;
+    cfg.tile_q = tq;
+    int rc = encode_chroma(out_buf, out_len, img, &cfg, hdr_out, ctx);
+    free(tq);
+    return rc;
+}
+
 static int encode_picture(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
                           const NvdrConfig* cfg_in, NvdrHeader* hdr_out, NvdrContext* ctx) {
     *out_buf = NULL; *out_len = 0;
     tables_init();
     NvdrConfig cfg = *cfg_in;
     if (cfg.grain == NVDR_GRAIN_OFF || cfg.residual || cfg.base || !img->pixels)
-        return encode_chroma(out_buf, out_len, img, &cfg, hdr_out, ctx);
+        return encode_aq(out_buf, out_len, img, &cfg, hdr_out, ctx);
     NvdrImage clean;
     NvdrGrain g;
     int got = nvdr_grain_estimate(img, cfg.grain == NVDR_GRAIN_ON, &clean, &g);
     if (got < 0) return -1;
-    if (got == 0) return encode_chroma(out_buf, out_len, img, &cfg, hdr_out, ctx);
+    if (got == 0) return encode_aq(out_buf, out_len, img, &cfg, hdr_out, ctx);
     uint8_t* buf; size_t len;
     NvdrHeader h;
-    int rc = encode_chroma(&buf, &len, &clean, &cfg, &h, ctx);
+    int rc = encode_aq(&buf, &len, &clean, &cfg, &h, ctx);
     nvdr_image_free(&clean);
     if (rc != 0) return rc;
     uint8_t* out = (uint8_t*)malloc(len + NVDR_GRAIN_SIZE);

@@ -72,6 +72,8 @@ NvdrConfig nvdr_default_config(void) {
     c.chroma420 = NVDR_CHROMA_AUTO;
     c.grain = NVDR_GRAIN_OFF;
     c.tile_q = NULL;
+    c.aq = 0;
+    c.hf_weight = 0;
     c.slices = 0;
     c.priors = 0;
     c.palette = 0;

@@ -59,6 +59,17 @@ static void usage(const char* argv0) {
         "  --no-palette     never code the picture as its colours and an index per\n"
         "                   pixel (container 20), which a picture of 256 colours or\n"
         "                   fewer otherwise is when that is smaller\n"
+        "  --tune T         perceptual (the default): spend the bytes where the eye\n"
+        "                   sees them, --aq 0.6 --hf 2 (4 to 10%% fewer bytes for the\n"
+        "                   same SSIMULACRA2 or Butteraugli, 5%% more for the same\n"
+        "                   PSNR); psnr: --no-aq --hf 0, the best PSNR\n"
+        "  --aq S           adaptive quantisation: coarser steps where the picture is\n"
+        "                   busy and the eye misses the error, finer where it is\n"
+        "                   smooth, S sixths of a doubling per doubling of a tile's\n"
+        "                   variance (0 or --no-aq: the same step everywhere)\n"
+        "  --hf K           weigh the error of fine detail by 1 / (1 + K f^2), f its\n"
+        "                   frequency from 0 to 1 each way, so it goes first (0: all\n"
+        "                   frequencies alike)\n"
         "  --no-priors      start the models from even odds, as before container 18,\n"
         "                   instead of from the built-in priors (up to 3%% bigger)\n"
         "  --no-rdoq        round texture levels with the dead zone instead of\n"
@@ -79,6 +90,8 @@ int main(int argc, char** argv) {
     cfg.slices = NVDR_SLICES_AUTO;   /* one slice per core: see NOTEBOOK.md, "Encoding video faster" */
     cfg.palette = 1;
     cfg.lossless = NVDR_LOSSLESS_AUTO;
+    cfg.aq = NVDR_AQ_DEFAULT;   /* see NOTEBOOK.md, "Perceptual quality" */
+    cfg.hf_weight = NVDR_HF_DEFAULT;
     int quiet = 0, tile_q_test = 0, no_extras = 0;
 
     for (int i = 3; i < argc; i++) {
@@ -93,6 +106,15 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--band") && i + 1 < argc) cfg.band = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--quiet")) quiet = 1;
         else if (!strcmp(argv[i], "--tile-q-test")) tile_q_test = 1;
+        else if (!strcmp(argv[i], "--aq") && i + 1 < argc) cfg.aq = (float)atof(argv[++i]);
+        else if (!strcmp(argv[i], "--no-aq")) cfg.aq = 0;
+        else if (!strcmp(argv[i], "--hf") && i + 1 < argc) cfg.hf_weight = (float)atof(argv[++i]);
+        else if (!strcmp(argv[i], "--tune") && i + 1 < argc) {
+            const char* v = argv[++i];
+            if (!strcmp(v, "psnr")) { cfg.aq = 0; cfg.hf_weight = 0; }
+            else if (!strcmp(v, "perceptual")) { cfg.aq = NVDR_AQ_DEFAULT; cfg.hf_weight = NVDR_HF_DEFAULT; }
+            else { fprintf(stderr, "--tune takes psnr or perceptual\n"); return 2; }
+        }
         else if (!strcmp(argv[i], "--no-rdoq")) cfg.rdoq = 0;
         else if (!strcmp(argv[i], "--no-priors")) cfg.priors = 0;
         else if (!strcmp(argv[i], "--no-palette")) cfg.palette = 0;

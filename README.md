@@ -16,6 +16,10 @@ No dependencies beyond libm, zlib and `stb_image.h`; nothing needs a GPU.
   (container 20), or *lossless* with any (container 21: copies of
   neighbours and of earlier runs, a colour cache, prediction), ahead of
   PNG and WebP on some pictures and close behind WebP on others.
+  Tuned for the eye by default (`--tune perceptual`): coarser steps
+  where a picture is busy, finer where it is smooth, and fine detail the
+  first to go, 4 to 10% fewer bytes for the same SSIMULACRA2 and
+  Butteraugli; `--tune psnr` gives the best PSNR instead.
 - **`.nvda`** — an album: pictures in one file, each predicted from the
   one before where that pays.
 - **`.nvdrv`** — a sequence: intra, P and B frames over a motion field,
@@ -49,7 +53,9 @@ chart or a screenshot of up to 256 colours is coded losslessly as a
 palette, where it often comes in under PNG.
 
 What that does not say: the test set is small (six thumbnails, five
-photographs, a handful of short clips), the encoder optimises PSNR and
+photographs, a handful of short clips), the encoder optimises PSNR (with
+`--tune psnr`, as these were measured; the default spends about 5% more
+for the same PSNR to look better: NOTEBOOK.md, "Perceptual quality") and
 is judged by it, pictures are 8 bits a channel with no HDR, and a
 sequence's sound is carried as somebody else's codec, not coded here.
 

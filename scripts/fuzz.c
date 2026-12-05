@@ -176,7 +176,7 @@ int main(int argc, char** argv) {
         size_t ntiles = (size_t)((img.width + 31) / 32) * ((img.height + 31) / 32);
         int8_t* tq = (int8_t*)malloc(ntiles);
         for (size_t t = 0; tq && t < ntiles; t++) tq[t] = (int8_t)((int)((t * 7) % 25) - 12);
-        for (int variant = 0; variant < 12 && nseeds < 64; variant++) {
+        for (int variant = 0; variant < 13 && nseeds < 64; variant++) {
             NvdrConfig c = cfg;
             if (variant == 5) { if (!tq) continue; c.tile_q = tq; }
             if (variant == 6) { c.directional = 1; c.q = 30; }
@@ -187,6 +187,7 @@ int main(int argc, char** argv) {
             if (variant == 2) c.band = 32;
             if (variant == 4) { c.grain = NVDR_GRAIN_ON; c.q = 40; }
             if (variant == 8) { c.slices = 1; c.tile_q = tq; c.q = 30; }
+            if (variant == 12) { c.aq = 1.5f; c.hf_weight = 4.0f; c.grain = NVDR_GRAIN_AUTO; c.slices = NVDR_SLICES_AUTO; }
             if (variant == 9) c.q = 60;
             if (variant == 11) c.lossless = NVDR_LOSSLESS_ON;   /* container 21 */
             /* The picture in eight colours, which the palette (container
