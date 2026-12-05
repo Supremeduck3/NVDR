@@ -257,14 +257,23 @@ Como ler:
   levam textura. Blocos grandes onde a imagem é lisa, pequenos onde tem
   detalhe.
 
-**Paleta.** Uma imagem de até 256 cores (desenho, gráfico, captura de
-tela, ícone) pode sair de outro jeito: as cores, e para cada pixel qual
-delas é. Não há perda nenhuma, e o PSNR sai como 99 dB, que é como o
-decoder escreve "idêntico". O codificador tenta as duas formas e fica com
-a mais barata, pesando a perda do modo normal. Aí a imagem inteira está
-na primeira camada (as outras duas vêm vazias) e o arquivo é o contêiner
-versão 20. `--no-palette` desliga isso. Um arquivo de paleta cortado no
-meio mostra as linhas que chegaram e o resto na cor mais frequente.
+**Paleta e sem perda.** Desenho, gráfico, captura de tela, ícone,
+código: o que é desenhado pode sair sem perda nenhuma (o PSNR aparece
+como 99 dB, que é como o decoder escreve "idêntico"):
+
+- até 256 cores, como **paleta** (contêiner 20): as cores, e para cada
+  pixel qual delas é;
+- com qualquer número de cores, **sem perda** (contêiner 21): cada pixel
+  copiado do vizinho, de um trecho que já apareceu (como o ZIP faz), de
+  uma das 256 cores recentes, ou previsto e corrigido.
+
+O codificador tenta quando a imagem parece desenhada (um quinto dos
+pixels igual ao da esquerda) e fica com o sem perda se ele custar menos
+que o modo normal, pesando a perda deste. A imagem inteira vai na
+primeira camada. `--lossless` força, `--no-lossless` deixa só a paleta,
+`--no-palette` tira a paleta. Contra PNG, WebP e JPEG XL sem perda:
+`scripts/analysis/lossless_bench.sh imagem.png`. Um arquivo cortado no
+meio mostra as linhas que chegaram e continua o resto só com a previsão.
 
 ### Decodificar
 

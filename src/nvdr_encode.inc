@@ -1529,23 +1529,50 @@ static int encode_mode(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
 static int encode_picture(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
                           const NvdrConfig* cfg_in, NvdrHeader* hdr_out, NvdrContext* ctx);
 
-/* The quadtree's picture, or the palette's when that costs less: no
- * error, so its bytes alone, against the quadtree's bytes and error at
- * the same lambda (container_cost()). */
+/* Whether a picture looks drawn rather than photographed: a fifth of its
+ * pixels or more exactly the same as the one to their left. */
+static int looks_drawn(const NvdrImage* img) {
+    size_t same = 0, n = 0;
+    for (int y = 0; y < img->height; y++) {
+        const unsigned char* r = img->pixels + (size_t)y * img->width * 3;
+        for (int x = 1; x < img->width; x++, n++) same += !memcmp(r + 3 * x, r + 3 * x - 3, 3);
+    }
+    return n && same * 5 >= n;
+}
+
+/* The quadtree's picture, or an exact one (the palette's, or the lossless
+ * container's, whichever is smaller) when that costs less: no error, so
+ * its bytes alone, against the quadtree's bytes and error at the same
+ * lambda (container_cost()). With lossless on, the exact one always. */
 int nvdr_encode_mem_ctx(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
                         const NvdrConfig* cfg_in, NvdrHeader* hdr_out, NvdrContext* ctx) {
     NvdrConfig cfg = cfg_in ? *cfg_in : nvdr_default_config();
+    if (ctx || cfg.residual || cfg.base || cfg.tile_q || !img->pixels || (!cfg.palette && !cfg.lossless))
+        return encode_picture(out_buf, out_len, img, &cfg, hdr_out, ctx);
+    uint8_t* x = NULL; size_t xlen = 0;
+    NvdrHeader xh;
+    if (cfg.palette) palette_encode(img, &x, &xlen, &xh);
+    if (cfg.lossless == NVDR_LOSSLESS_ON || (cfg.lossless && looks_drawn(img))) {
+        uint8_t* l = NULL; size_t llen = 0;
+        NvdrHeader lh;
+        if (lossless_encode(img, &l, &llen, &lh) == 0) {
+            if (!x || llen < xlen) { free(x); x = l; xlen = llen; xh = lh; }
+            else free(l);
+        }
+    }
+    if (x && cfg.lossless == NVDR_LOSSLESS_ON) {
+        *out_buf = x; *out_len = xlen;
+        if (hdr_out) *hdr_out = xh;
+        return 0;
+    }
     int rc = encode_picture(out_buf, out_len, img, &cfg, hdr_out, ctx);
-    if (rc != 0 || !cfg.palette || ctx || cfg.residual || cfg.base || cfg.tile_q || !img->pixels) return rc;
-    uint8_t* p = NULL; size_t plen = 0;
-    NvdrHeader ph;
-    if (palette_encode(img, &p, &plen, &ph) != 0) return 0;
+    if (rc != 0 || !x) { free(x); return rc; }
     int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
     double lambda = cfg.lambda_k * (double)q * q;
-    if (lambda * 8.0 * (double)plen < container_cost(*out_buf, *out_len, img, NULL, lambda, CHROMA_AUTO_WEIGHT)) {
-        free(*out_buf); *out_buf = p; *out_len = plen;
-        if (hdr_out) *hdr_out = ph;
-    } else free(p);
+    if (lambda * 8.0 * (double)xlen < container_cost(*out_buf, *out_len, img, NULL, lambda, CHROMA_AUTO_WEIGHT)) {
+        free(*out_buf); *out_buf = x; *out_len = xlen;
+        if (hdr_out) *hdr_out = xh;
+    } else free(x);
     return 0;
 }
 

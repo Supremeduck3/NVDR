@@ -178,10 +178,11 @@ static int palette_encode(const NvdrImage* img, uint8_t** out_buf, size_t* out_l
     return 0;
 }
 
-/* The header of a palette container, which read_header() hands over. */
+/* The header of a palette container, or a lossless one (LOSSLESS in
+ * nvdr_lossless.inc), which read_header() hands over. */
 static int palette_header(const uint8_t* data, NvdrHeader* h) {
     memset(h, 0, sizeof(*h));
-    h->version = NVDR_VERSION_PALETTE;
+    h->version = data[4];
     h->width = (uint16_t)get_u16(data + 6);
     h->height = (uint16_t)get_u16(data + 8);
     h->max_block = data[10]; h->min_block = data[11];
@@ -192,7 +193,7 @@ static int palette_header(const uint8_t* data, NvdrHeader* h) {
     /* Everything but the size and layer 0 is fixed. */
     if (h->flags || h->max_block != NVDR_MAX_BLOCK || h->min_block != NVDR_MIN_BLOCK ||
         h->q_luma != 1 || h->q_chroma != 1 || h->stored_bytes[1] || h->stored_bytes[2] ||
-        data[28] || data[29] || get_u16(data + 30) || h->stored_bytes[0] < 4 ||
+        data[28] || data[29] || get_u16(data + 30) || h->stored_bytes[0] < (h->version == 20 ? 4u : 1u) ||
         h->stored_bytes[0] > 0x7fffffffu) return -1;
     return 0;
 }

@@ -52,6 +52,10 @@ static void usage(const char* argv0) {
         "  --tx-modes N     the same with N modes (0, the default: all of them)\n"
         "  --no-extras      leave out the source's transparency and colour profile,\n"
         "                   which otherwise go after the layers\n"
+        "  --lossless       code the picture exactly (container 21, or the palette's\n"
+        "                   when smaller); by default a picture that looks drawn is\n"
+        "                   when that costs less than coding it with losses\n"
+        "  --no-lossless    never code it exactly but by the palette\n"
         "  --no-palette     never code the picture as its colours and an index per\n"
         "                   pixel (container 20), which a picture of 256 colours or\n"
         "                   fewer otherwise is when that is smaller\n"
@@ -74,6 +78,7 @@ int main(int argc, char** argv) {
     cfg.priors = 1;
     cfg.slices = NVDR_SLICES_AUTO;   /* one slice per core: see NOTEBOOK.md, "Encoding video faster" */
     cfg.palette = 1;
+    cfg.lossless = NVDR_LOSSLESS_AUTO;
     int quiet = 0, tile_q_test = 0, no_extras = 0;
 
     for (int i = 3; i < argc; i++) {
@@ -91,6 +96,8 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--no-rdoq")) cfg.rdoq = 0;
         else if (!strcmp(argv[i], "--no-priors")) cfg.priors = 0;
         else if (!strcmp(argv[i], "--no-palette")) cfg.palette = 0;
+        else if (!strcmp(argv[i], "--lossless")) cfg.lossless = NVDR_LOSSLESS_ON;
+        else if (!strcmp(argv[i], "--no-lossless")) cfg.lossless = 0;
         else if (!strcmp(argv[i], "--no-extras")) no_extras = 1;
         else if (!strcmp(argv[i], "--directional")) cfg.directional = 1;
         else if (!strcmp(argv[i], "--no-adaptive-tx")) cfg.adaptive_tx = 0;

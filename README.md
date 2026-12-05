@@ -11,9 +11,11 @@ No dependencies beyond libm, zlib and `stb_image.h`; nothing needs a GPU.
   prefix of the file is a whole picture) and *directional* (each leaf
   predicted from its decoded neighbours along 43 modes: the smaller
   file, shown whole).
-  A picture of 256 colours or fewer (a drawing, a chart, a screenshot)
-  is coded instead as its colours and an index per pixel, losslessly,
-  when that is smaller: *palette* (container 20).
+  A drawn picture (a chart, a screenshot, code, a diagram) is coded
+  losslessly when that is smaller: as a *palette* up to 256 colours
+  (container 20), or *lossless* with any (container 21: copies of
+  neighbours and of earlier runs, a colour cache, prediction), ahead of
+  PNG and WebP on some pictures and close behind WebP on others.
 - **`.nvda`** — an album: pictures in one file, each predicted from the
   one before where that pays.
 - **`.nvdrv`** — a sequence: intra, P and B frames over a motion field,
