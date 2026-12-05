@@ -3515,6 +3515,44 @@ clean, +0.4% / -0.9% noisy; with the B levels closer (0.45), +1.0% /
 spacing pays because its anchors are hidden, filtered and predicted
 from seven references, which NVDRV's are not. The default stays 7.
 
+### Small learned models: two tried, neither kept
+
+**Learned intra modes** (VVC's matrix-based intra prediction). Eight
+modes more, numbers 43 to 50 in the six-bit mode tree, for container
+21: the row above and the column to the left averaged down to 2 or 4
+samples each, less their mean, times a matrix of the mode and the
+leaf's group of shapes (4x4; 8x4, 4x8, 8x8; the larger), giving a 4x4
+or 8x8 prediction interpolated up to the leaf, all integer, weights in
+128ths. The matrices were fitted to 670,000 blocks of eight bench clip
+frames (k-means with a least-squares matrix per cluster, twelve
+rounds), and measured on the six samples, which they never saw:
+
+    eight modes   chosen for 23 to 34% of the leaves    BD-rate  0.0% Y, 0.0% RGB
+    four modes                                                   0.0%     0.0%
+
+Used a lot, worth nothing: each wins its leaf by a little and the mode
+tree pays for the wider choice. VVC's 1% was against angular modes
+alone; NVDR also has AV1's smooth modes and its recursive filters,
+which already take the corners and bends a matrix would. Not kept
+(the patch and the trainer are not in the repository).
+
+**A tiny network to prune the encoder's tree search.** Per node of 8,
+16 and 32 in a directional picture, eight cheap features (variance,
+gradient, how unlike its quadrants are, the whole leaf's error and cost,
+lambda, its bits) into 8 tanh units and a logistic output: "splitting
+in four wins", and another "cutting in two wins". Trained on 435,000
+decisions of the bench clip frames at q 12 to 40; the search skips what
+the network rules out under a threshold. On the six samples,
+directional:
+
+    halves only                     +0.3% Y, +0.2% RGB    0.97x the time
+    and quarters of 16              +0.2%    +0.5%        0.96x
+    more aggressive                 +0.2%    +0.9%        0.93x
+
+`--fast` already gives 2.7 times the speed for 0.8%: the time is in each
+leaf's search for its mode and transform, not in the tree's decisions,
+and even a confident network removes few of those. Not kept.
+
 ## Damaged input
 
 Every test until this point fed the decoders valid files, or valid files
