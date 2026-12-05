@@ -3553,6 +3553,37 @@ directional:
 leaf's search for its mode and transform, not in the tree's decisions,
 and even a confident network removes few of those. Not kept.
 
+### Warping by the affine model: measured three ways, not built
+
+AV1 loses 15% on the clean and noisy clips without global motion, and
+NVDRV already fits an affine model per frame and list, used only to
+predict the vectors. Three oracles on the decoder's predictions (q 20,
+the four clips), against the decoded frames:
+
+- **Warp inside the cell** (VVC's affine: each 4x4 gets the cell's
+  vector plus the model's slope times its offset from the cell's
+  centre, quarter pixels, no OBMC on either side): +1.8% prediction
+  error on clean and noisy, +0.3% long, 0.0% multi. The clean clip zooms
+  2.4% over eight frames (a1 = -6218 at a P frame), which within a
+  cell of 8 moves a vector by under a fifth of a quarter pixel: rounded,
+  nothing changes but a few seams.
+- **The model's own vectors at 1/16 pixel**, each 4x4 keeping its cell's
+  deviation from the model (one Lanczos-4 filter at 16 phases on both
+  sides, so only the precision differs): +1.8% clean, +2.3% noisy, +3.5%
+  long, P frames. The searched vectors describe the local motion better
+  than the frame's average does.
+- **Finer vectors, free**: each cell's vector moved by up to 2/16 pixel
+  each way, the best against the decoded frame, no bits paid: -3.2%
+  clean, -3.6% noisy, -2.2% long, and optimistic (the best of 25 also
+  fits the noise). A vector in 16ths costs two bits more on each axis,
+  in a field that is already two fifths of the predicted frames.
+
+So the warp has little to give NVDRV on these clips. What global
+motion saves AV1 is coding: without it each of its large blocks needs a
+vector of its own. NVDRV gets that from predicting every vector from the
+model already, which is why its fine field costs about a bit a cell
+where the motion follows the model.
+
 ## Damaged input
 
 Every test until this point fed the decoders valid files, or valid files
