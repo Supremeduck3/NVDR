@@ -48,8 +48,11 @@ sequenceDiagram
     opt grão de sensor ligado e foto ruidosa
         ENC->>ENC: encode_picture(): tira o ruído,<br/>guarda 22 bytes para o decodificador refazê-lo
     end
+    opt --tune perceptual (o padrão)
+        ENC->>ENC: encode_aq(): um deslocamento de passo por tile<br/>pela atividade (mais grosso onde é movimentado)
+    end
     ENC->>ENC: encode_chroma(): cor pela metade (4:2:0)<br/>ou inteira (4:4:4), a mais barata
-    ENC->>ENC: encode_mode(): quadtree, previsão,<br/>transformada, codificação aritmética
+    ENC->>ENC: encode_mode(): quadtree, previsão,<br/>transformada, codificação aritmética<br/>(o RDOQ pesa menos o erro da alta frequência)
     opt imagem de até 256×256
         ENC->>ENC: de novo com os modelos iniciais da v18,<br/>fica com o menor arquivo
     end
@@ -61,7 +64,7 @@ sequenceDiagram
         ENC->>ENC: lossless_encode() (nvdr_lossless.inc):<br/>cópias, cache de cores, previsão
     end
     ENC->>ENC: container_cost(): fica com a versão sem perda<br/>mais curta se ela custar menos que bytes + erro
-    ENC-->>CLI: contêiner (versão 16, 19 ou 20)
+    ENC-->>CLI: contêiner (versão 16, 19, 20 ou 21)
     opt a imagem tem transparência
         CLI->>X: nvdr_alpha_append()
         X->>ENC: o alfa codificado como uma imagem cinza<br/>(costuma virar paleta)

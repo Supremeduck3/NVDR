@@ -173,6 +173,21 @@ typedef struct {
      * of a doubling, -12 to 12; NULL for none. Carried in layer 0 at the
      * start of each tile, flagged in the header. */
     const int8_t* tile_q;
+    /* Adaptive quantisation: with no tile_q given, set the tile offsets
+     * from each tile's luma activity, `aq` sixths of a doubling of the
+     * step per doubling of its variance against the picture's mean
+     * (busy tiles coarser, smooth ones finer; see ADAPTIVE QUANTISATION
+     * in nvdr_encode.inc). 0, the default here, leaves every tile at the
+     * header's step; the still tools use NVDR_AQ_DEFAULT. Never on a
+     * residual or a picture predicted from a base. */
+    float aq;
+    /* With rdoq, weigh a texture level's error by 1 / (1 + hf_weight
+     * (u^2 + v^2)) at frequency (u, v), 0 to 1 each way: fine detail the
+     * eye sees less of is the first to go (see rdoq() in
+     * nvdr_encode.inc). Encoder only. 0, the default here, weighs every
+     * frequency alike; the still tools use NVDR_HF_DEFAULT. Never on a
+     * residual or a picture predicted from a base. */
+    float hf_weight;
     /* Restart points: every `slices` rows of tiles start a slice, whose
      * part of each layer is a stream of its own, coded from the models as
      * they stood at the start of the picture, with colours predicted
@@ -212,6 +227,8 @@ typedef struct {
 
 #define NVDR_LOSSLESS_AUTO 1
 #define NVDR_LOSSLESS_ON   2
+#define NVDR_AQ_DEFAULT 0.6f   /* the still tools' aq and hf_weight: */
+#define NVDR_HF_DEFAULT 2.0f   /* see NOTEBOOK.md, "Perceptual quality" */
 
 #define NVDR_SLICES_AUTO (-1)
 

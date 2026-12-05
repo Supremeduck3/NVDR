@@ -257,6 +257,16 @@ Como ler:
   levam textura. Blocos grandes onde a imagem é lisa, pequenos onde tem
   detalhe.
 
+**Para o olho ou para o PSNR.** Por padrão (`--tune perceptual`) o
+codificador gasta os bytes onde o olho vê: passo mais grosso nos tiles
+movimentados (folhagem, cabelo, grão), onde o erro some, e mais fino nos
+lisos (céu, pele, parede), onde ele aparece (`--aq`, 0,6); e, na hora de
+escolher os níveis, pesa menos o erro do detalhe fino (`--hf`, 2). Com o
+mesmo SSIMULACRA2 ou Butteraugli o arquivo sai 4 a 10% menor; com o mesmo
+PSNR, uns 5% maior. `--tune psnr` volta ao codificador que só olha o
+PSNR (o que as comparações antigas mediram). O decodificador é o mesmo.
+No mesmo `--q` o arquivo perceptual sai uns 5 a 10% menor que o de PSNR.
+
 **Paleta e sem perda.** Desenho, gráfico, captura de tela, ícone,
 código: o que é desenhado pode sair sem perda nenhuma (o PSNR aparece
 como 99 dB, que é como o decoder escreve "idêntico"):
@@ -823,7 +833,10 @@ O filtro de deblocking suaviza as emendas que têm textura de um dos lados;
 entre dois blocos chapados a emenda é a própria imagem e fica.
 
 **PSNR não enxerga tudo.** Ele mede erro absoluto, então é cego para onde
-o erro está. Quando avaliar uma mudança, olhe a imagem, não só o número.
+o erro está. Quando avaliar uma mudança, olhe a imagem, não só o número,
+ou use uma métrica perceptual: `scripts/analysis/perceptual/percbd.py`
+mede SSIMULACRA2 e Butteraugli (precisa de `pip install ssimulacra2` e da
+libjxl 0.7).
 
 **Uma foto granulada (céu noturno, parede texturizada) aparecia cheia de
 pontos brancos na terceira camada ou na grade do álbum.** Os pixels

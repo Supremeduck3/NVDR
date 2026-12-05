@@ -2610,7 +2610,8 @@ montanha at twice its size:
 
 At a camera's scale it buys one point of SSIM for two of PSNR: a 32x32
 tile of a large photograph mixes smooth and busy parts, and a per-leaf
-offset would cost a symbol in every leaf. Not built.
+offset would cost a symbol in every leaf. Not built then; built later,
+judged by perceptual metrics: see "Perceptual quality".
 
 ### At a camera's scale
 
@@ -3658,6 +3659,101 @@ drawn (a fifth of its pixels the same as their left neighbour) and keep
 it when it costs less than coding with losses: the screenshots, code
 and diagram above come out lossless, the photographs and the mixed page
 lossy. `--lossless` forces it, `--no-lossless` leaves only the palette.
+
+## Perceptual quality
+
+PSNR and SSIM are what the encoder had been tuned for, and both are
+blind to where an error is. Two perceptual metrics now judge it:
+SSIMULACRA2 (the `ssimulacra2` package, a Python port; higher is
+better) and Butteraugli's 3-norm (libjxl 0.7's own, through ctypes;
+lower is better). `scripts/analysis/perceptual/percbd.py` gives the
+BD-rate on PSNR-Y, SSIM-Y and both, over six q from 10 to 56;
+`refcodecs.py` scores WebP, JPEG XL and AV1 the same way. Two sets:
+the six samples, and 1536x1024 crops of the five camera photographs
+(`scripts/fetch_photos.py`), so their pixels stay at a camera's scale.
+
+What the existing knobs do, BD-rate on the samples (PSNR-Y / SSIMULACRA2
+/ Butteraugli; - is fewer bytes):
+
+    --chroma-q 0.7      +3.2%   -2.2%   +0.3%
+    --chroma-q 1.4      -2.1%   +4.4%
+    --lambda 0.18       +0.3%   -1.2%
+    --no-deblock         0.0%   +0.8%
+    --no-restore        +3.4%   +2.0%
+
+Nothing there; the two things that pay are new, and both are encoder
+only, so every decoder already reads what they make.
+
+Adaptive quantisation (ADAPTIVE QUANTISATION in nvdr_encode.inc, `aq`):
+each 32x32 tile's step moves `aq` sixths of a doubling per doubling of
+its activity, the mean log2 variance of its 8x8 luma blocks, against
+the picture's mean, through the tile offsets the format has carried
+since sequences needed them (tile_q). Busy tiles get coarser, where the
+eye misses the error; smooth ones finer, where it sees it.
+
+    aq          samples                        camera crops
+    0.5   +1.7%  -5.2%  -5.3%
+    0.6   +2.1%  -5.7%  -5.5%            +1.5%  -6.3%  -2.8%
+    1     +5.1%  -7.3%  -4.2%            +3.7%  -8.8%  -1.6%
+    1.5  +10.4%  -7.4%  -0.7%
+    2.5  +25.4%  +0.5%
+
+Other activity measures (4x4 blocks, the quieter half of a tile's
+blocks, the log of the mean variance) were within a point either way;
+16x16 tiles, with their own cost (+1.7 / +3.8 / +1.8%), gave no more.
+0.6 is where both metrics are near their best. Choosing between 4:2:0
+and 4:4:4 without the offsets would take a third encode (1.5 to 1.9
+times the time) and win back 0.4% on the samples, all on one of them,
+so the mode is chosen with them.
+
+Frequency-weighted RDOQ (rdoq(), `hf_weight`): a texture level's error
+at frequency (u, v), 0 to 1 each way, weighs 1 / (1 + K (u^2 + v^2)),
+so a fine-detail level barely worth its bits goes, as a JPEG table or
+an HEVC scaling list would take it, but by the encoder's choice alone.
+On top of aq 0.6:
+
+    K          samples                        camera crops
+    0.5   +0.4%  -1.4%  -1.4%
+    1     +0.9%  -2.6%  -3.0%            +2.6%  -1.6%  -1.1%
+    2     +2.5%  -4.7%  -5.0%            +3.3%  -3.0%  -1.6%
+    4     +6.5%  -7.6%  -6.9%            +7.3%  -4.3%  -1.8%
+    8    +15.6% -10.9%  -9.2%           +17.8%  -3.3%  -0.1%
+
+The noisy camera photographs gain least: past 2 it mostly drops their
+sensor noise, which PSNR minds and Butteraugli hardly rewards. 2.
+
+Together, the still tools' default (`--tune perceptual`) against
+`--tune psnr`, which is the encoder as it was:
+
+                       PSNR-Y   SSIM-Y   SSIMULACRA2   Butteraugli
+    samples             +6.2%    -0.1%      -9.7%         -9.9%
+    camera crops        +5.1%    +1.3%      -9.1%         -4.4%
+
+At the same bytes (flower, 58 KB) the perceptual encode keeps the thin
+stripes of the petals that the PSNR one smooths away. At the same q a
+perceptual file is 5 to 10% smaller, which is why the regression gate's
+baseline was recorded again. Sequences are untouched (their frames are
+residuals, or intra frames with their own TPL offsets).
+
+Where that leaves NVDR (the default; + = NVDR needs more bytes):
+
+                         PSNR-Y   SSIMULACRA2   Butteraugli
+    samples   vs WebP    -14.0%      -5.4%        -33.1%
+              vs JPEG XL -16.5%     +15.8%        +12.7%
+              vs AV1     +42.2%     +13.4%        +12.0%
+    camera    vs WebP    -37.4%     -10.0%        -29.4%
+              vs JPEG XL  -2.1%     +40.3%        +89.0%
+              vs AV1     +53.2%     +42.3%        +42.5%
+
+The camera crops against JPEG XL overlap only at its high qualities
+(distance 0.6 to 6 stays above most of NVDR's range), and there the
+fit swings: +42.7% with AQ alone, +89.0% with both. Read that line as
+"far behind", not as a number.
+(PSNR-tuned NVDR stood at +25.6% / +23.4% against JPEG XL and
++26.2% / +20.1% against AV1 on the samples.) JPEG XL is built for
+Butteraugli: XYB colour, an adaptive quantisation field per 8x8 block,
+and frequency-weighted quantisation in the format itself. Those are
+the next places to look.
 
 ## Damaged input
 
