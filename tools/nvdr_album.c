@@ -61,6 +61,7 @@ static int pack(int argc, char** argv) {
     cfg.aq = NVDR_AQ_DEFAULT;   /* tuned for the eye (NOTEBOOK.md, "Perceptual quality") */
     cfg.hf_weight = NVDR_HF_DEFAULT;
     cfg.fq_luma = cfg.fq_chroma = NVDR_FQ_DEFAULT;
+    cfg.xyb = 1;
     NvdaOptions opt = nvda_default_options();
     const char* out = argv[2];
     int reorder = 0;

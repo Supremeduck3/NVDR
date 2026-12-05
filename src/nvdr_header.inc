@@ -129,7 +129,6 @@ static int read_header(const uint8_t* data, size_t size, NvdrHeader* h) {
     if (h->version >= NVDR_VERSION_FQ) {
         h->fq[0] = (uint8_t)(h->q_luma >> 12); h->fq[1] = (uint8_t)(h->q_chroma >> 12);
         h->q_luma &= 0xfff; h->q_chroma &= 0xfff;
-        if (!h->fq[0] && !h->fq[1]) return -1;   /* then it is 19 or 18 */
     }
     if (!h->width || !h->height || (size_t)h->width * h->height > NVDR_MAX_PIXELS) return -1;
     if (!valid_block(h->max_block) || !valid_block(h->min_block) || h->min_block > h->max_block)
@@ -141,6 +140,14 @@ static int read_header(const uint8_t* data, size_t size, NvdrHeader* h) {
     /* Grain parameters sit between the header and the first layer; byte
      * 29 says how many there are. */
     h->grain_len = data[29];
+    /* From version 22 byte 29's top bit says the planes are XYB; the
+     * grain's length is the rest. One of the two extensions at least,
+     * or it is 19 or 18. */
+    if (h->version >= NVDR_VERSION_FQ) {
+        h->xyb = data[29] >> 7;
+        h->grain_len = data[29] & 0x7f;
+        if (!h->fq[0] && !h->fq[1] && !h->xyb) return -1;
+    }
     if (h->flags & NVDR_FLAG_GRAIN) {
         if (h->grain_len != NVDR_GRAIN_SIZE || size < NVDR_HEADER_SIZE + (size_t)h->grain_len ||
             nvdr_grain_unpack(data + NVDR_HEADER_SIZE, h->grain_len, &h->grain) != 0) return -1;

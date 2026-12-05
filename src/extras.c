@@ -95,6 +95,10 @@ int nvdr_alpha_append(uint8_t** buf, size_t* len, const uint8_t* alpha, int widt
     c.base = NULL;
     c.residual = 0;
     c.priors = 1;
+    /* A mask is not a colour picture: its levels stay where they are,
+     * in YCbCr's luma, and are not bent by XYB's cube root. */
+    c.xyb = 0;
+    c.aq = 0;
     /* A mask of a few levels (often two) is what the palette is for. */
     c.palette = 1;
     NvdrImage g;

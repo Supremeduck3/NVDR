@@ -89,14 +89,19 @@ export function readHeader(buffer) {
         deblock: [DB_LEVEL, DB_LEVEL],
         grainLen: v.getUint8(29),
         grain: null,
-        fq: [0, 0]
+        fq: [0, 0],
+        xyb: 0
     };
     // Mirrors read_header(): versions 22 and 23 keep the frequency steps'
     // strengths in the top four bits of the steps.
+    // and bit 7 of byte 29 that the planes are XYB, the grain's length
+    // the rest.
     if (h.version >= VERSION_FQ) {
         h.fq = [h.qLuma >> 12, h.qChroma >> 12];
         h.qLuma &= 0xfff; h.qChroma &= 0xfff;
-        if (!h.fq[0] && !h.fq[1]) return null;
+        h.xyb = h.grainLen >> 7;
+        h.grainLen &= 0x7f;
+        if (!h.fq[0] && !h.fq[1] && !h.xyb) return null;
     }
     // Mirrors read_header(): a directional picture's band is 0, and from
     // version 16 its byte holds the deblocking levels, luma's low.

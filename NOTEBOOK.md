@@ -3820,6 +3820,85 @@ perceptual metrics (it was 12 to 16% behind with AQ alone); at a
 camera's scale it is still 23 to 43% behind them. AV1's PSNR lead is
 what tuning for the eye gives up: libaom here is tuned for PSNR.
 
+## XYB (containers 22 and 23, bit 7 of byte 29)
+
+JPEG XL codes XYB, not YCbCr: linear RGB mixed as the cones take it in
+(L, M, S, its opsin absorbance matrix), each cube-rooted, then
+X = (L - M) / 2, Y = (L + M) / 2 and B = S. The cube root spends levels
+as the eye does, more of them on the dark; red against green matters far
+more than blue. The ceiling first: the colour conversion swapped in both
+encoder and decoder (in doubles), planes Y' = 302 Y, X' = 128 + kx X,
+B' = 128 + kb (B - Y), everything else as it was. On top of the default
+then (fq 8, aq 0.6, hf 2), samples, PSNR-Y / SSIMULACRA2 / Butteraugli:
+
+    kx 3500, kb 320     +6.5%   -4.7%   -4.3%
+    kx 3500, kb 400     +8.5%   -5.3%   -3.4%
+    kx 3500, kb 240     +4.2%   -2.2%   -4.4%
+    kx 3500, kb 160     +2.3%   +5.6%   -1.2%
+    kx 4200, kb 320     +6.8%   -4.1%   -4.3%
+    kx 2800, kb 320     +6.9%   -4.5%   -3.4%
+    kx 2000, kb 320    +10.0%   -3.9%   +1.1%
+    kx 5000, kb 480    +11.2%   -4.7%   -2.0%
+
+and with 4:2:0 held on both sides (the gain is the colour space's, not
+a mode chosen differently), kx 3500, kb 320 on the camera crops:
++13.6% / -17.7% / -22.7%: -4.0 / -7.0% on canon_40d, -0.4 / -2.3% on
+the flower, and -24 to -38% on the three night photographs, whose dark
+noise the cube root no longer spends levels on as YCbCr's gamma did.
+
+The format: Y' = 300 Y, X' = 128 + 3500 X, B' = 128 + 320 (B - Y), so
+white is Y' 253.6 and every grey X' = B' = 128 (XYB in
+nvdr_transform.inc). The header had no flag left; the grain's length in
+byte 29 is 0 or 22, so from container 22 its top bit says XYB. The
+decoder converts back in integers only, so C and WebAssembly agree to
+the bit: 24-bit fixed point for the cube and the inverse matrix (in
+2^16), and for linear light back to sRGB the 255 values half-way
+between codes, found from a 4096-entry index built from that table.
+The encoder converts in doubles, its cube root by Newton from a guess
+in the exponent's bits (to 1e-12, four times libm's speed; the
+WebAssembly libc has no cbrt, and the decoder needs none).
+
+What it touches. The choice between 4:2:0 and 4:4:4, and between the
+lossy picture and an exact one, judge the error in the planes' own
+space: judged in YCbCr one thumbnail kept 4:4:4 and lost 15%. The
+transparency mask stays YCbCr (a mask's levels are not light), as does
+a picture with grain synthesis (measured in YCbCr), a residual, one
+predicted from a base, and a sequence's frames. And pictures of 256 x
+256 or less: the regression gate's gradient, a ramp in YCbCr and a
+curve in XYB, came out 14% larger and 7 dB worse at q 24, and worse by
+SSIMULACRA2 (81.3 against 83.0) and Butteraugli (2.94 against 2.49)
+too; small pictures are more often drawn than photographed.
+
+Encoding costs 2 to 14% more time (the source converted once for the
+three judgements of the colour mode); frequency steps retuned under XYB
+moved nothing past a point (fq 11: -1.6% / -1.0%, fq 6: +1.7% / +0.8%,
+colour 4 or 12: +0.4 / +0.2%), so fq stays 8.
+
+The still tools' default (`--tune perceptual`) is now XYB with fq 8,
+aq 0.6 and hf 2:
+
+                                      PSNR-Y   SSIM-Y   SSIMULACRA2   Butteraugli
+    samples, vs YCbCr (the default before)  +6.7%  +14.5%    -4.6%    -4.3%
+    camera,  vs YCbCr                      +13.8%   +2.8%   -17.6%   -22.4%
+    samples, vs --tune psnr               +19.8%  +14.4%   -23.0%   -20.2%
+    camera,  vs --tune psnr               +13.1%   -2.7%   -29.3%   -27.6%
+
+and against the other codecs (+ = NVDR needs more bytes):
+
+                         PSNR-Y   SSIMULACRA2   Butteraugli
+    samples   vs WebP     +4.3%     -17.4%        -39.6%
+              vs JPEG XL  -9.1%      -1.0%         +0.1%
+              vs AV1     +68.0%      +0.2%         -1.8%
+    camera    vs WebP    -32.3%     -36.4%        -55.7%
+              vs JPEG XL  +6.1%      -5.3%         +0.2%
+              vs AV1     +77.6%      +8.7%         +5.1%
+
+By the two perceptual metrics NVDR now stands level with JPEG XL (cjxl
+0.7, effort 7) and with AV1 (libaom, cpu-used 3, tuned for PSNR) on
+thumbnails, and with JPEG XL and within 5 to 9% of AV1 on camera
+photographs. By PSNR it has given up what it gained, which is what
+`--tune psnr` is for.
+
 ### Measured, not built: adaptive quantisation per 8x8 block
 
 JPEG XL moves the step per 8x8 block; NVDR's tiles are 32x32. The

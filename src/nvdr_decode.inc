@@ -649,8 +649,10 @@ static int decode_once(const uint8_t* data, size_t size, const size_t* holes, in
     for (int y = 0; y < h.height; y++)
         for (int x = 0; x < h.width; x++) {
             size_t at = (size_t)y * cv->pw + x;
-            ycc_to_rgb(planes[0][at], planes[1][at], planes[2][at],
-                       out->pixels + ((size_t)y * h.width + x) * 3);
+            if (h.xyb) xyb_to_rgb(planes[0][at], planes[1][at], planes[2][at],
+                                  out->pixels + ((size_t)y * h.width + x) * 3);
+            else ycc_to_rgb(planes[0][at], planes[1][at], planes[2][at],
+                            out->pixels + ((size_t)y * h.width + x) * 3);
         }
     if (info) {
         info->tiles = tiles;

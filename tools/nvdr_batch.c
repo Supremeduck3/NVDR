@@ -230,6 +230,7 @@ int main(int argc, char** argv) {
     cfg.aq = NVDR_AQ_DEFAULT;   /* tuned for the eye (NOTEBOOK.md, "Perceptual quality") */
     cfg.hf_weight = NVDR_HF_DEFAULT;
     cfg.fq_luma = cfg.fq_chroma = NVDR_FQ_DEFAULT;
+    cfg.xyb = 1;
     cfg.directional = 1;
     int first = 2;
     if (argc > 2 && argv[2][0] != '-') { out_root = argv[2]; first = 3; }

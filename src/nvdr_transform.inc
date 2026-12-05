@@ -75,6 +75,7 @@ NvdrConfig nvdr_default_config(void) {
     c.aq = 0;
     c.hf_weight = 0;
     c.fq_luma = c.fq_chroma = 0;
+    c.xyb = 0;
     c.slices = 0;
     c.priors = 0;
     c.palette = 0;
@@ -157,7 +158,9 @@ static int cos_entry(int j) {
 
 /* Built once, the same way the JS decoder builds them; nothing here
  * depends on floating point. */
+static void xyb_first_build(void);
 static void tables_build(void) {
+    xyb_first_build();
     for (int s = 0; s < NSIZES; s++) {
         int n = NVDR_MIN_BLOCK << s, unit = NVDR_MAX_BLOCK / n;
         for (int k = 0; k < n; k++)
@@ -371,6 +374,122 @@ static void ycc_to_rgb(int y, int cb, int cr, unsigned char* p) {
     p[0] = (unsigned char)clamp_u8(y + ((91881 * cr + 32768) >> 16));
     p[1] = (unsigned char)clamp_u8(y + ((-22554 * cb - 46802 * cr + 32768) >> 16));
     p[2] = (unsigned char)clamp_u8(y + ((116130 * cb + 32768) >> 16));
+}
+
+/*
+ * XYB (containers 22 and 23, bit 7 of byte 29)
+ * --------------------------------------------
+ * JPEG XL's colour space in place of YCbCr: linear RGB mixed as the
+ * eye's three cones take it in (L, M, S, the opsin absorbance matrix),
+ * each cube-rooted, then X = (L - M) / 2, Y = (L + M) / 2 and B = S. The
+ * cube root spends the planes' levels as the eye does, more of them on
+ * the dark; red against green (X) matters far more than blue (B, coded
+ * as B - Y, which is 0 on every grey). The planes are
+ *
+ *     Y' = 300 Y,   X' = 128 + 3500 X,   B' = 128 + 320 (B - Y)
+ *
+ * so white is Y' 253.6 and every grey has X' = B' = 128; the two scales
+ * weigh X and B against Y (measured: see NOTEBOOK.md, "XYB"). The
+ * encoder converts in doubles; the decoder back in integers only, so C
+ * and WebAssembly agree to the bit: 24-bit fixed point for the cube and
+ * the inverse matrix, and the 255 linear values half-way between sRGB
+ * codes for the way back.
+ */
+#define XYB_KY 300
+#define XYB_KX 3500
+#define XYB_KB 320
+#define XYB_BIAS 0.0037930732552754493
+static double srgb_linear[256];   /* the encoder's: see xyb_table() */
+/* Encoder only (the decoder needs no pow()); encode_picture() builds it
+ * before any thread starts. */
+static void xyb_table(void) {
+    static volatile int done = 0;
+    if (done) return;
+    for (int v = 0; v < 256; v++) {
+        double c = v / 255.0;
+        srgb_linear[v] = c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+    }
+    done = 1;
+}
+/* The cube root of x > 0, to double precision: a guess from the bits of
+ * the exponent, then Newton. libm's cbrt() takes four times as long, and
+ * the encoder takes ten for every pixel it judges. */
+static double xyb_cbrt(double x) {
+    union { double d; uint64_t u; } v = { x };
+    v.u = v.u / 3 + 0x2a9f7893782da1ceULL;
+    double y = v.d;
+    for (int i = 0; i < 3; i++) y -= (y * y * y - x) / (3 * y * y);   /* 3% -> 1e-12 */
+    return y;
+}
+static void rgb_to_xyb(const unsigned char* p, double* o) {
+    double r = srgb_linear[p[0]], g = srgb_linear[p[1]], b = srgb_linear[p[2]], c0 = 0.15595420054924863;   /* cbrt(XYB_BIAS) */
+    double L = xyb_cbrt(0.3 * r + 0.622 * g + 0.078 * b + XYB_BIAS) - c0;
+    double M = xyb_cbrt(0.23 * r + 0.692 * g + 0.078 * b + XYB_BIAS) - c0;
+    double S = xyb_cbrt(0.24342268924547819 * r + 0.20476744424496821 * g + 0.55180986650955360 * b + XYB_BIAS) - c0;
+    double Y = (L + M) / 2;
+    o[0] = XYB_KY * Y;
+    o[1] = 128.0 + XYB_KX * (L - M) / 2;
+    o[2] = 128.0 + XYB_KB * (S - Y);
+}
+/* Linear light, 2^24 for white, half-way between sRGB codes v and v+1. */
+static const int32_t XYB_TO_SRGB[255] = {
+    2546, 7639, 12731, 17823, 22916, 28008, 33100, 38193, 43285, 48377,
+    53491, 58876, 64564, 70561, 76870, 83497, 90446, 97721, 105327, 113267,
+    121545, 130167, 139134, 148452, 158125, 168155, 178547, 189304, 200431, 211929,
+    223804, 236057, 248694, 261716, 275128, 288932, 303133, 317732, 332733, 348140,
+    363955, 380181, 396821, 413879, 431357, 449258, 467586, 486342, 505529, 525152,
+    545211, 565711, 586653, 608041, 629876, 652163, 674902, 698098, 721752, 745867,
+    770446, 795491, 821005, 846989, 873447, 900381, 927793, 955687, 984063, 1012925,
+    1042274, 1072114, 1102446, 1133273, 1164597, 1196421, 1228746, 1261575, 1294909, 1328752,
+    1363106, 1397972, 1433353, 1469251, 1505667, 1542605, 1580066, 1618053, 1656567, 1695611,
+    1735186, 1775295, 1815939, 1857121, 1898843, 1941107, 1983914, 2027267, 2071167, 2115618,
+    2160619, 2206175, 2252285, 2298953, 2346181, 2393969, 2442321, 2491237, 2540720, 2590772,
+    2641395, 2692589, 2744358, 2796703, 2849626, 2903128, 2957212, 3011879, 3067131, 3122970,
+    3179397, 3236415, 3294024, 3352228, 3411027, 3470423, 3530418, 3591014, 3652213, 3714015,
+    3776424, 3839439, 3903064, 3967300, 4032148, 4097611, 4163689, 4230385, 4297699, 4365635,
+    4434193, 4503374, 4573182, 4643616, 4714680, 4786373, 4858699, 4931658, 5005252, 5079483,
+    5154353, 5229862, 5306012, 5382805, 5460243, 5538327, 5617058, 5696438, 5776469, 5857152,
+    5938488, 6020480, 6103128, 6186434, 6270400, 6355027, 6440316, 6526270, 6612889, 6700175,
+    6788129, 6876753, 6966048, 7056016, 7146659, 7237977, 7329972, 7422645, 7515998, 7610033,
+    7704750, 7800152, 7896239, 7993013, 8090476, 8188628, 8287471, 8387007, 8487236, 8588161,
+    8689783, 8792102, 8895121, 8998841, 9103263, 9208388, 9314218, 9420754, 9527997, 9635949,
+    9744612, 9853986, 9964072, 10074873, 10186389, 10298622, 10411573, 10525243, 10639634, 10754747,
+    10870583, 10987144, 11104431, 11222444, 11341186, 11460658, 11580861, 11701795, 11823464, 11945867,
+    12069006, 12192883, 12317497, 12442852, 12568948, 12695786, 12823368, 12951694, 13080766, 13210586,
+    13341154, 13472472, 13604541, 13737361, 13870936, 14005264, 14140349, 14276191, 14412790, 14550150,
+    14688269, 14827151, 14966796, 15107205, 15248379, 15390320, 15533028, 15676506, 15820753, 15965772,
+    16111564, 16258129, 16405469, 16553585, 16702478
+};
+/* Where to start looking in XYB_TO_SRGB, by linear light >> 12: the
+ * codes below the bucket's floor. Built from the table alone, in integers. */
+static uint8_t xyb_first[4097];
+static void xyb_first_build(void) {
+    int v = 0;
+    for (int k = 0; k <= 4096; k++) {
+        while (v < 255 && XYB_TO_SRGB[v] <= (int32_t)k << 12) v++;
+        xyb_first[k] = (uint8_t)v;
+    }
+}
+static int xyb_cube(int64_t v) {   /* (v / 2^24)^3, minus the bias, in 2^24 */
+    if (v < 0) v = 0;
+    return (int)((((v * v) >> 24) * v >> 24) - 63637);
+}
+static void xyb_to_rgb(int y, int x, int b, unsigned char* p) {
+    const int64_t one = (int64_t)1 << 24;
+    int64_t Y = y * one / XYB_KY, X = (x - 128) * one / XYB_KX;
+    int64_t B = Y + (b - 128) * one / XYB_KB, c0 = 2616477;   /* cbrt(bias) */
+    int64_t L = xyb_cube(Y + X + c0), M = xyb_cube(Y - X + c0), S = xyb_cube(B + c0);
+    /* the inverse of the opsin absorbance matrix, in 2^16 */
+    int64_t lin[3] = { (722965 * L - 646640 * M - 10789 * S) >> 16,
+                       (-213264 * L + 289589 * M - 10789 * S) >> 16,
+                       (-239786 * L + 177794 * M + 127528 * S) >> 16 };
+    for (int c = 0; c < 3; c++) {
+        /* the number of thresholds at or below: from the bucket's floor up */
+        int64_t l = lin[c] < 0 ? 0 : lin[c] > ((int64_t)1 << 24) ? (int64_t)1 << 24 : lin[c];
+        int v = xyb_first[l >> 12];
+        while (v < 255 && XYB_TO_SRGB[v] <= l) v++;
+        p[c] = (unsigned char)v;
+    }
 }
 
 /*

@@ -194,6 +194,11 @@ typedef struct {
      * default, keeps every step flat. Pictures only: never a residual,
      * one predicted from a base, or a sequence's frame. */
     int   fq_luma, fq_chroma;
+    /* Code the planes in XYB, JPEG XL's colour space, instead of YCbCr
+     * (XYB in nvdr_transform.inc): container v22 or v23. 0, the default
+     * here; the still tools turn it on. Pictures only, and never with
+     * grain synthesis, which is measured in YCbCr. */
+    int   xyb;
     /* Restart points: every `slices` rows of tiles start a slice, whose
      * part of each layer is a stream of its own, coded from the models as
      * they stood at the start of the picture, with colours predicted
@@ -273,8 +278,10 @@ NvdrConfig nvdr_default_config(void);
                                            loosely, 17: slices from even odds */
 /* 20 is a palette picture (PALETTE in nvdr_palette.inc), 21 a lossless
  * one (LOSSLESS in nvdr_lossless.inc). 22 is 19, and 23 is 18, with
- * steps that grow with frequency (FREQUENCY STEPS in nvdr_planes.inc):
- * their strengths in the top four bits of the two steps. */
+ * steps that grow with frequency (FREQUENCY STEPS in nvdr_planes.inc),
+ * their strengths in the top four bits of the two steps, and the planes
+ * in XYB rather than YCbCr when bit 7 of byte 29 is set (XYB in
+ * nvdr_transform.inc); one or the other. */
 #define NVDR_VERSION_FQ       22
 #define NVDR_VERSION_FQ_LOOSE 23
 #define NVDR_HEADER_SIZE 32
@@ -311,6 +318,7 @@ typedef struct {
     /* Container 22 and 23: how fast the step grows with frequency, luma's
      * and colour's, 0 to 15 (0 flat; see FREQUENCY STEPS). */
     uint8_t  fq[2];
+    uint8_t  xyb;                       /* container 22 and 23: the planes are XYB */
     uint32_t stored_bytes[NVDR_LAYERS];
     /* Filled by the encoder only: leaves of 4, 8, 16 and 32 pixels, and
      * how many of them carry texture. */

@@ -17,11 +17,12 @@ No dependencies beyond libm, zlib and `stb_image.h`; nothing needs a GPU.
   neighbours and of earlier runs, a colour cache, prediction), ahead of
   PNG and WebP on some pictures and close behind WebP on others.
   Tuned for the eye by default (`--tune perceptual`): coarser steps
-  where a picture is busy, finer where it is smooth, and steps that grow
-  with frequency (container 22), 14 to 19% fewer bytes for the same
-  SSIMULACRA2 and 4 to 16% for the same Butteraugli, which brings
-  thumbnails within 2 to 5% of AV1 and JPEG XL on both; `--tune psnr`
-  gives the best PSNR instead (and files older decoders read).
+  where a picture is busy, finer where it is smooth, steps that grow
+  with frequency, and JPEG XL's XYB colour space (container 22): 20 to
+  29% fewer bytes for the same SSIMULACRA2 or Butteraugli, level with
+  JPEG XL and AV1 by both on thumbnails and with JPEG XL on camera
+  photographs; `--tune psnr` gives the best PSNR instead (and files
+  older decoders read).
 - **`.nvda`** — an album: pictures in one file, each predicted from the
   one before where that pays.
 - **`.nvdrv`** — a sequence: intra, P and B frames over a motion field,

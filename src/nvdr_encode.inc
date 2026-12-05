@@ -41,6 +41,7 @@ typedef struct {
     int            rdoq;
     double         hf;          /* rdoq()'s frequency weighting, 0 for none */
     int            fq[3];       /* FREQUENCY STEPS' strength, by component */
+    int            xyb;         /* the planes are XYB (XYB in nvdr_transform.inc) */
     /* quant_steps()' tables, built once a picture: each scan position's
      * step in sixteenths of the leaf's, by luma or colour, shape and
      * transform type (NULL without FREQUENCY STEPS), and hf's weight by
@@ -1043,6 +1044,18 @@ static void code_slice(const Enc* start, int ty0, int ty1, SliceOut* o, const do
 
 /* One encode in the mode cfg->chroma420 names (420 when nonzero); with
  * `loose`, priors taken as version 18 took them (see encode_mode()). */
+/* Whether a picture's planes are XYB: asked for, a picture of its own
+ * (no residual, base or sequence), and over SMALL_PICTURE pixels. A
+ * small picture is more often drawn than photographed, and a drawn ramp
+ * is a ramp in YCbCr but a curve in XYB: the regression gate's
+ * 256 x 256 gradient came out 14% larger and 7 dB worse, and worse by
+ * SSIMULACRA2 and Butteraugli too (NOTEBOOK.md, "XYB"). */
+#define SMALL_PICTURE_XYB (256 * 256)
+static int xyb_wanted(const NvdrConfig* cfg, const NvdrImage* img, const NvdrContext* ctx) {
+    return cfg->xyb && !cfg->residual && !cfg->base && !ctx &&
+           (size_t)img->width * img->height > SMALL_PICTURE_XYB;
+}
+
 static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
                           const NvdrConfig* cfg_in, NvdrHeader* hdr_out, NvdrContext* ctx, int loose) {
     *out_buf = NULL; *out_len = 0;
@@ -1056,6 +1069,7 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
 
     Enc e;
     memset(&e, 0, sizeof(e));
+    e.xyb = xyb_wanted(&cfg, img, ctx);
     int rc = -1;
     int8_t* tq = NULL;
     uint32_t* seg = NULL;
@@ -1121,7 +1135,8 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
             for (int x = 0; x < cv->pw; x++) {
                 int sx = x < cv->w ? x : cv->w - 1, sy = y < cv->h ? y : cv->h - 1;
                 double o[3];
-                rgb_to_ycc(img->pixels + ((size_t)sy * cv->w + sx) * 3, o);
+                const unsigned char* px = img->pixels + ((size_t)sy * cv->w + sx) * 3;
+                if (e.xyb) rgb_to_xyb(px, o); else rgb_to_ycc(px, o);
                 for (int c = 0; c < 3; c++) full[c][(size_t)y * cv->pw + x] = o[c];
             }
         if (use420) {
@@ -1235,7 +1250,7 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
     const uint8_t* lp[3];
     size_t ln[3];
     /* Version 19: in slices, or starting from the priors, or both. */
-    int fq_on = e.fq[0] || e.fq[1];
+    int fq_on = e.fq[0] || e.fq[1] || e.xyb;   /* container 22 or 23 */
     int v18 = srows || (cfg.priors && !inter && !cfg.residual) || fq_on;
     if (v18 && !(ctx && ctx->valid)) models_prior(&e.cm, &e.tm, &e.tm2, dirpred, loose ? PRIOR_SEEN_V18 : PRIOR_SEEN);
     if (srows) {
@@ -1309,6 +1324,7 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
     /* A directional picture's deblocking levels go where its band (0)
      * would; add_restoration() chooses them. */
     buf[28] = (uint8_t)(dirpred ? (cfg.deblock ? DB_LEVEL | DB_LEVEL << 4 : 0) : band);
+    buf[29] = e.xyb ? 0x80 : 0;   /* XYB; the grain's length, if any, goes in after */
     {
         uint8_t* at = buf + NVDR_HEADER_SIZE;
         if (table.n) memcpy(at, table.b, table.n);
@@ -1320,6 +1336,7 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
     h.max_block = (uint8_t)cfg.max_block; h.min_block = (uint8_t)cfg.min_block;
     h.q_luma = (uint16_t)e.step[0]; h.q_chroma = (uint16_t)e.step[1];
     h.fq[0] = (uint8_t)e.fq[0]; h.fq[1] = (uint8_t)e.fq[1];
+    h.xyb = (uint8_t)e.xyb;
     h.flags = (uint8_t)buf[5];
     h.version = buf[4];
     h.slice_rows = (uint8_t)srows;
@@ -1398,7 +1415,8 @@ static int add_restoration(uint8_t** buf, size_t* len, NvdrHeader* h, const Enc*
         for (int y = 0; y < cv->h; y++)
             for (int x = 0; x < cv->w; x++) {
                 double o[3];
-                rgb_to_ycc(img->pixels + ((size_t)y * cv->w + x) * 3, o);
+                const unsigned char* px = img->pixels + ((size_t)y * cv->w + x) * 3;
+                if (e->xyb) rgb_to_xyb(px, o); else rgb_to_ycc(px, o);
                 full[1][(size_t)y * cv->pw + x] = o[1];
                 full[2][(size_t)y * cv->pw + x] = o[2];
             }
@@ -1438,18 +1456,33 @@ static int add_restoration(uint8_t** buf, size_t* len, NvdrHeader* h, const Enc*
  * saturated shapes with hard edges (graphics, text, the synthetic probes)
  * run past 10, and so do some strongly coloured photos.
  */
-static double chroma_halving_mse(const NvdrImage* img) {
+/* A pixel in the planes' colour space: XYB or YCbCr. */
+static void to_planes(const unsigned char* p, double* o, int xyb) {
+    if (xyb) rgb_to_xyb(p, o); else rgb_to_ycc(p, o);
+}
+
+/* The picture in the planes' colour space, three doubles a pixel; NULL
+ * when out of memory. */
+static double* planes_of(const NvdrImage* img, int xyb) {
+    size_t n = (size_t)img->width * img->height;
+    double* o = (double*)malloc(sizeof(double) * 3 * n);
+    if (o) for (size_t i = 0; i < n; i++) to_planes(img->pixels + i * 3, o + 3 * i, xyb);
+    return o;
+}
+
+static double chroma_halving_mse(const NvdrImage* img, int xyb, const double* ref) {
     int w = img->width, h = img->height, cw = (w + 1) / 2, ch = (h + 1) / 2;
-    double* c = (double*)malloc(sizeof(double) * w * h);
+    double* both = (double*)malloc(sizeof(double) * w * h * 2);
     double* d = (double*)malloc(sizeof(double) * cw * ch);
     double total = 0;
-    if (!c || !d) { free(c); free(d); return 1e9; }
+    if (!both || !d) { free(both); free(d); return 1e9; }
+    for (size_t i = 0; i < (size_t)w * h; i++) {   /* one conversion for both planes */
+        double t[3];
+        const double* o = ref ? ref + 3 * i : (to_planes(img->pixels + i * 3, t, xyb), t);
+        both[i] = o[1]; both[(size_t)w * h + i] = o[2];
+    }
     for (int k = 1; k < 3; k++) {
-        for (size_t i = 0; i < (size_t)w * h; i++) {
-            double o[3];
-            rgb_to_ycc(img->pixels + i * 3, o);
-            c[i] = o[k];
-        }
+        double* c = both + (size_t)(k - 1) * w * h;
         for (int y = 0; y < ch; y++)
             for (int x = 0; x < cw; x++) {
                 double sum = 0;
@@ -1475,21 +1508,22 @@ static double chroma_halving_mse(const NvdrImage* img) {
             }
         }
     }
-    free(c); free(d);
+    free(both); free(d);
     return total / (2.0 * w * h);
 }
 
 /* The rate-distortion cost of a container: squared error of the whole
- * picture in YCbCr, colour weighed by `wc`, plus lambda per bit. */
+ * picture in YCbCr (XYB with `xyb`, as the planes are then coded), colour
+ * weighed by `wc`, plus lambda per bit. */
 static double container_cost(const uint8_t* buf, size_t len, const NvdrImage* img, NvdrContext* ctx,
-                             double lambda, double wc) {
+                             double lambda, double wc, int xyb, const double* ref) {
     NvdrImage shown;
     if (nvdr_decode_mem_ctx(buf, len, -1, &shown, NULL, NULL, ctx) != 0) return 1e300;
     double d = 0;
     for (size_t i = 0; i < (size_t)img->width * img->height; i++) {
         double a[3], b[3];
-        rgb_to_ycc(img->pixels + i * 3, a);
-        rgb_to_ycc(shown.pixels + i * 3, b);
+        if (ref) memcpy(a, ref + 3 * i, sizeof(a)); else to_planes(img->pixels + i * 3, a, xyb);
+        to_planes(shown.pixels + i * 3, b, xyb);
         d += (a[0] - b[0]) * (a[0] - b[0]) + wc * ((a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
     }
     nvdr_image_free(&shown);
@@ -1555,8 +1589,12 @@ static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* im
         return encode_mode(out_buf, out_len, img, &cfg, hdr_out, ctx);
     }
     cfg.chroma420 = 1;
-    if (chroma_halving_mse(img) < CHROMA_AUTO_FREE)
+    int xyb = xyb_wanted(&cfg, img, ctx);
+    double* ref = planes_of(img, xyb);   /* converted once for the three judgements */
+    if (chroma_halving_mse(img, xyb, ref) < CHROMA_AUTO_FREE) {
+        free(ref);
         return encode_mode(out_buf, out_len, img, &cfg, hdr_out, ctx);
+    }
 
     /* Both ways, each from the context as it was, and the cheaper kept
      * with the context it leaves. */
@@ -1580,9 +1618,9 @@ static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* im
         if (ctx) nvdr_context_copy(check, start);
         double wcw = cfg.aq > 0 || cfg.hf_weight > 0 || cfg.fq_luma || cfg.fq_chroma ? CHROMA_AUTO_WEIGHT_EYE
                                                                                  : CHROMA_AUTO_WEIGHT;
-        double ja = container_cost(a, alen, img, check, lambda, wcw);
+        double ja = container_cost(a, alen, img, check, lambda, wcw, xyb, ref);
         if (ctx) nvdr_context_copy(check, start);
-        double jb = container_cost(b, blen, img, check, lambda, wcw);
+        double jb = container_cost(b, blen, img, check, lambda, wcw, xyb, ref);
         if (jb < ja) {
             free(a); a = b; alen = blen; b = NULL; ha = hb;
             if (ctx) nvdr_context_copy(ctx, other);
@@ -1592,6 +1630,7 @@ static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* im
         rc = 0;
     }
     free(a); free(b);
+    free(ref);
     nvdr_context_free(start); nvdr_context_free(other); nvdr_context_free(check);
     return rc;
 }
@@ -1669,7 +1708,8 @@ int nvdr_encode_mem_ctx(uint8_t** out_buf, size_t* out_len, const NvdrImage* img
     if (rc != 0 || !x) { free(x); return rc; }
     int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
     double lambda = cfg.lambda_k * (double)q * q;
-    if (lambda * 8.0 * (double)xlen < container_cost(*out_buf, *out_len, img, NULL, lambda, CHROMA_AUTO_WEIGHT)) {
+    if (lambda * 8.0 * (double)xlen < container_cost(*out_buf, *out_len, img, NULL, lambda, CHROMA_AUTO_WEIGHT,
+                                                     (*out_buf)[4] >= NVDR_VERSION_FQ && ((*out_buf)[29] & 0x80), NULL)) {
         free(*out_buf); *out_buf = x; *out_len = xlen;
         if (hdr_out) *hdr_out = xh;
     } else free(x);
@@ -1738,6 +1778,7 @@ static int encode_picture(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
                           const NvdrConfig* cfg_in, NvdrHeader* hdr_out, NvdrContext* ctx) {
     *out_buf = NULL; *out_len = 0;
     tables_init();
+    xyb_table();
     NvdrConfig cfg = *cfg_in;
     if (cfg.grain == NVDR_GRAIN_OFF || cfg.residual || cfg.base || !img->pixels)
         return encode_aq(out_buf, out_len, img, &cfg, hdr_out, ctx);
@@ -1746,6 +1787,7 @@ static int encode_picture(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
     int got = nvdr_grain_estimate(img, cfg.grain == NVDR_GRAIN_ON, &clean, &g);
     if (got < 0) return -1;
     if (got == 0) return encode_aq(out_buf, out_len, img, &cfg, hdr_out, ctx);
+    cfg.xyb = 0;   /* the grain is measured and laid back in YCbCr */
     uint8_t* buf; size_t len;
     NvdrHeader h;
     int rc = encode_aq(&buf, &len, &clean, &cfg, &h, ctx);
@@ -1755,7 +1797,7 @@ static int encode_picture(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
     if (!out) { free(buf); return -1; }
     memcpy(out, buf, NVDR_HEADER_SIZE);
     out[5] |= NVDR_FLAG_GRAIN;
-    out[29] = NVDR_GRAIN_SIZE;
+    out[29] = (uint8_t)((out[29] & 0x80) | NVDR_GRAIN_SIZE);
     nvdr_grain_pack(&g, out + NVDR_HEADER_SIZE);
     memcpy(out + NVDR_HEADER_SIZE + NVDR_GRAIN_SIZE, buf + NVDR_HEADER_SIZE, len - NVDR_HEADER_SIZE);
     free(buf);
