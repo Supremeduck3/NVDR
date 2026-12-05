@@ -3820,6 +3820,33 @@ perceptual metrics (it was 12 to 16% behind with AQ alone); at a
 camera's scale it is still 23 to 43% behind them. AV1's PSNR lead is
 what tuning for the eye gives up: libaom here is tuned for PSNR.
 
+### Measured, not built: adaptive quantisation per 8x8 block
+
+JPEG XL moves the step per 8x8 block; NVDR's tiles are 32x32. The
+ceiling first, with the signalling free: a prototype read the same map
+of offsets from a side file in the encoder and the decoder, each leaf
+taking the least (or the mean) of the offsets of the 8x8 blocks it
+covers, from the same activity as the tiles' (log2 variance of the 8x8
+luma block, `aq` sixths per doubling). Against the default (fq 8, aq 0.6
+by tile, hf 2), PSNR-Y / SSIMULACRA2 / Butteraugli:
+
+                                            samples                camera crops
+    8x8 alone, strength 0.3            -0.6%  +0.1%  -0.7%
+    8x8 alone, 0.45                    +1.4%  -1.1%  -1.6%     -0.5%  +1.9%  -0.1%
+    8x8 alone, 0.6                     +4.4%  -1.1%  -0.9%
+    tiles + 8x8 within the tile, 0.3   +1.6%  -1.4%  -0.7%
+    tiles + 8x8 within the tile, 0.6   +4.5%  -2.1%  -1.0%     +1.6%  +2.4%  +1.8%
+    the same, the leaf's mean          +2.1%  -2.3%  -1.5%     +0.6%   0.0%  -0.6%
+
+At most 2% on thumbnails and nothing at a camera's scale, before paying
+for the map: its offsets carry 0.5 to 3.1 bits a block (zeroth order),
+1 to 11% of a file at q 14 and up to 19% at q 28. Nor does an implicit
+offset by leaf size, which costs nothing (small leaves are where a
+picture is busy): one sixth per halving under 32 gave -0.6% / +0.6% on
+SSIMULACRA2 / Butteraugli, two +4.4% / +4.2%. The tiles, the
+frequency steps and the leaves' own sizes already take what masking by
+variance has to give; JPEG XL's lead at a camera's scale is elsewhere.
+
 ## Damaged input
 
 Every test until this point fed the decoders valid files, or valid files
