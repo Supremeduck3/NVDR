@@ -261,11 +261,16 @@ Como ler:
 codificador gasta os bytes onde o olho vê: passo mais grosso nos tiles
 movimentados (folhagem, cabelo, grão), onde o erro some, e mais fino nos
 lisos (céu, pele, parede), onde ele aparece (`--aq`, 0,6); e, na hora de
-escolher os níveis, pesa menos o erro do detalhe fino (`--hf`, 2). Com o
-mesmo SSIMULACRA2 ou Butteraugli o arquivo sai 4 a 10% menor; com o mesmo
-PSNR, uns 5% maior. `--tune psnr` volta ao codificador que só olha o
-PSNR (o que as comparações antigas mediram). O decodificador é o mesmo.
-No mesmo `--q` o arquivo perceptual sai uns 5 a 10% menor que o de PSNR.
+escolher os níveis, pesa menos o erro do detalhe fino (`--hf`, 2); e o
+passo cresce com a frequência, como nas tabelas do JPEG (`--fq`, 8: no
+detalhe mais fino o passo é até 5 vezes o do bloco). Com o mesmo
+SSIMULACRA2 o arquivo sai 14 a 19% menor; com o mesmo Butteraugli, 4 a
+16%; com o mesmo PSNR, até 15% maior nas miniaturas (nas fotos de câmera,
+igual). `--tune psnr` volta ao codificador que só olha o PSNR (o que as
+comparações antigas mediram). O passo por frequência é o contêiner 22
+(23 numa imagem pequena), que decodificadores anteriores recusam; com
+`--fq 0` o arquivo volta a ser 19. No mesmo `--q` o arquivo perceptual
+sai 10 a 20% menor que o de PSNR.
 
 **Paleta e sem perda.** Desenho, gráfico, captura de tela, ícone,
 código: o que é desenhado pode sair sem perda nenhuma (o PSNR aparece

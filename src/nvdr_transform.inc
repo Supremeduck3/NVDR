@@ -74,6 +74,7 @@ NvdrConfig nvdr_default_config(void) {
     c.tile_q = NULL;
     c.aq = 0;
     c.hf_weight = 0;
+    c.fq_luma = c.fq_chroma = 0;
     c.slices = 0;
     c.priors = 0;
     c.palette = 0;

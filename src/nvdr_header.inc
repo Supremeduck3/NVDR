@@ -107,7 +107,8 @@ static int read_header(const uint8_t* data, size_t size, NvdrHeader* h) {
      * no deblocking levels, 14 also in having no half nodes, 13 also in
      * having fifteen intra modes. */
     if (size < NVDR_HEADER_SIZE || memcmp(data, NVDR_MAGIC, 4) != 0 ||
-        data[4] < 13 || data[4] > NVDR_VERSION_SLICES)
+        data[4] < 13 || (data[4] > NVDR_VERSION_SLICES && data[4] != NVDR_VERSION_FQ &&
+                         data[4] != NVDR_VERSION_FQ_LOOSE))
         return -1;
     memset(h, 0, sizeof(*h));
     h->version = data[4];
@@ -123,6 +124,13 @@ static int read_header(const uint8_t* data, size_t size, NvdrHeader* h) {
     h->stored_bytes[2] = get_u32(data + 24);
     h->band = data[28];
     h->deblock[0] = h->deblock[1] = DB_LEVEL;
+    /* Versions 22 and 23 keep FREQUENCY STEPS' strengths in the top four
+     * bits of the steps, which never reach 4096. */
+    if (h->version >= NVDR_VERSION_FQ) {
+        h->fq[0] = (uint8_t)(h->q_luma >> 12); h->fq[1] = (uint8_t)(h->q_chroma >> 12);
+        h->q_luma &= 0xfff; h->q_chroma &= 0xfff;
+        if (!h->fq[0] && !h->fq[1]) return -1;   /* then it is 19 or 18 */
+    }
     if (!h->width || !h->height || (size_t)h->width * h->height > NVDR_MAX_PIXELS) return -1;
     if (!valid_block(h->max_block) || !valid_block(h->min_block) || h->min_block > h->max_block)
         return -1;
