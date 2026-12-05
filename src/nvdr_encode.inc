@@ -967,6 +967,8 @@ static void code_slice(const Enc* start, int ty0, int ty1, SliceOut* o, const do
     free(w);
 }
 
+#define SLICES_AUTO_MIN (512 * 512)
+
 /* One encode in the mode cfg->chroma420 names (420 when nonzero); with
  * `loose`, priors taken as version 18 took them (see encode_mode()). */
 static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
@@ -1135,9 +1137,14 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
     int srows = cfg.slices;
     if (srows == NVDR_SLICES_AUTO) {
         /* About sixteen slices, of 4 to 16 rows: by the picture's height,
-         * never by the machine, so the file is the same everywhere. */
+         * never by the machine, so the file is the same everywhere. None
+         * under SLICES_AUTO_MIN pixels: a small picture codes quickly
+         * anyway, and there each slice costs more (a 5 KB photograph 3.8%,
+         * the gate's gradient 16%; montanha, 768x512, 0.8% for 3.3 times
+         * the speed). */
         srows = tiles_y / 16;
-        srows = tiles_y < 8 ? 0 : srows < 4 ? 4 : srows > 16 ? 16 : srows;
+        srows = tiles_y < 8 || (size_t)img->width * img->height < SLICES_AUTO_MIN ? 0
+              : srows < 4 ? 4 : srows > 16 ? 16 : srows;
     }
     srows = !inter && !cfg.residual && srows > 0 ? (srows > 255 ? 255 : srows) : 0;
     int nslices = srows ? (tiles_y + srows - 1) / srows : 1;

@@ -184,11 +184,13 @@ Arrasta uma imagem e pronto. Antes, dá para escolher:
   **Progressivo**: chega em camadas, cor primeiro e detalhe depois.
 - **Fatias** (`--slices N` ou `--slices auto`): o arquivo em faixas
   independentes de N linhas de blocos. Servem para duas coisas:
-  - **velocidade**: o encoder codifica uma fatia por núcleo. No modo
-    direcional, que leva segundos, "automático" (o padrão da página
-    nesse modo; umas 16 fatias pela altura da imagem) codifica em
-    metade do tempo ou menos em 4 núcleos, por ~0,6% a mais de bytes. O
-    arquivo é o mesmo em qualquer máquina, com 1 ou 16 núcleos.
+  - **velocidade**: o encoder codifica uma fatia por núcleo. "Automático"
+    é o padrão do `nvdr_encode`, do `nvdr_batch` e da página: umas 16
+    fatias pela altura da imagem, e nenhuma abaixo de 512×512, onde a
+    imagem codifica rápido de qualquer jeito e cada fatia custa mais. No
+    modo direcional, que leva segundos, uma foto de 768×512 codifica 3,3
+    vezes mais rápido em 4 núcleos, por 0,8% a mais de bytes. O arquivo é
+    o mesmo em qualquer máquina, com 1 ou 16 núcleos. `--slices 0` tira.
   - **rede ruim**: um pacote perdido estraga só até a próxima fatia, não
     o resto da camada. "A cada 64 px" (`--slices 2`) custa ~0,5% no
     progressivo. Veja "Mandar por rede ruim" abaixo.
