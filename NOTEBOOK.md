@@ -3584,6 +3584,35 @@ vector of its own. NVDRV gets that from predicting every vector from the
 model already, which is why its fine field costs about a bit a cell
 where the motion follows the model.
 
+### Encoding video faster, to the same bytes
+
+Profiled at -O3 on one core (gprof, 16 frames of the clean clip, q 20):
+a quarter of the time was the OBMC refinement's error, `obmc_sad`,
+which for every pixel and channel worked out its cell again, asked
+`motion_same` of all four neighbours (1.25 billion calls) and read the
+neighbours' predictions a sample at a time. Done a row at a time
+instead (for each cell the row crosses, which sides blend decided once,
+the neighbours' predictions read as runs, the sides applied in the same
+order), it went from 8.7 s to 1.5 s. The subpixel planes were rebuilt
+with each row first laid out with its edges repeated, so the eight-tap
+sums are straight runs the compiler vectorises (the same sums).
+
+    16 frames, one core        60.5 s -> 37.5 s
+    48 frames, four cores     101.7 s -> 69.6 s    (clean, q 20)
+    12 P frames, four cores    46.1 s -> 38.6 s    (multi, q 28)
+
+The files are the same to the byte. What is left on one core is the
+residual's leaves (RDOQ and the forward transform, a third) and the
+planes (a ninth). Four cores give 1.5 times one: a 48-frame clip is one
+group of pictures, and `--jobs` shares out groups, so a longer clip
+uses them better.
+
+A directional photograph codes on one core unless it is in slices:
+`--slices auto` makes the six samples 2.1 times faster to encode (3.3
+on montanha) and 1.4% larger (0.8% on montanha, 3.8% on the 5 KB
+macarrão). The still tools leave it off by default; the page turns it
+on.
+
 ## Damaged input
 
 Every test until this point fed the decoders valid files, or valid files
