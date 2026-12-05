@@ -26,7 +26,7 @@ rodar, `GUIA.md`; para as medições, `NOTEBOOK.md`.
 `./nvdr_encode foto.jpg foto.nvdr`. O codificador tenta mais de uma forma
 de guardar a imagem e fica com a mais barata: cor inteira ou pela metade,
 modelos iniciais firmes (v19) ou frouxos (v18) numa imagem pequena, e a
-paleta numa imagem de poucas cores.
+paleta ou o modo sem perda numa imagem desenhada.
 
 ```mermaid
 sequenceDiagram
@@ -56,8 +56,11 @@ sequenceDiagram
     opt até 256 cores
         ENC->>PAL: palette_encode()
         PAL-->>ENC: as cores + um índice por pixel, sem perda
-        ENC->>ENC: container_cost(): fica com a paleta<br/>se ela custar menos que bytes + erro
     end
+    opt parece desenhada (ou --lossless)
+        ENC->>ENC: lossless_encode() (nvdr_lossless.inc):<br/>cópias, cache de cores, previsão
+    end
+    ENC->>ENC: container_cost(): fica com a versão sem perda<br/>mais curta se ela custar menos que bytes + erro
     ENC-->>CLI: contêiner (versão 16, 19 ou 20)
     opt a imagem tem transparência
         CLI->>X: nvdr_alpha_append()

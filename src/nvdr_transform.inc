@@ -75,6 +75,7 @@ NvdrConfig nvdr_default_config(void) {
     c.slices = 0;
     c.priors = 0;
     c.palette = 0;
+    c.lossless = 0;
     return c;
 }
 

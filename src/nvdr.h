@@ -201,7 +201,17 @@ typedef struct {
      * turn it on. Ignored with a residual, a base, a context or steps
      * per tile. */
     int   palette;
+    /* Code the picture exactly (LOSSLESS in nvdr_lossless.inc, container
+     * v21): 0 never (the default here), NVDR_LOSSLESS_AUTO when it looks
+     * drawn and that costs less than the quadtree's picture, as the
+     * palette is chosen (the still tools' default), NVDR_LOSSLESS_ON
+     * always (or the palette, if that is smaller). Ignored where the
+     * palette is. */
+    int   lossless;
 } NvdrConfig;
+
+#define NVDR_LOSSLESS_AUTO 1
+#define NVDR_LOSSLESS_ON   2
 
 #define NVDR_SLICES_AUTO (-1)
 
@@ -237,7 +247,8 @@ NvdrConfig nvdr_default_config(void);
 #define NVDR_VERSION     16
 #define NVDR_VERSION_SLICES 19          /* slices, priors or both; 18: the priors held more
                                            loosely, 17: slices from even odds */
-/* 20 is a palette picture: see PALETTE in nvdr_palette.inc. */
+/* 20 is a palette picture (PALETTE in nvdr_palette.inc), 21 a lossless
+ * one (LOSSLESS in nvdr_lossless.inc). */
 #define NVDR_HEADER_SIZE 32
 #define NVDR_FLAG_RESIDUAL 0x01         /* colours predicted as 128 */
 #define NVDR_FLAG_DEBLOCK  0x02         /* leaf seams filtered after decoding */

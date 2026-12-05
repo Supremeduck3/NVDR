@@ -3613,6 +3613,52 @@ on montanha) and 1.4% larger (0.8% on montanha, 3.8% on the 5 KB
 macarrão). The still tools leave it off by default; the page turns it
 on.
 
+## Lossless pictures (container 21)
+
+The palette took pictures of 256 colours or fewer; a screenshot with
+antialiased text has more. Container 21 (`src/nvdr_lossless.inc`)
+sends any picture exactly: YCoCg-R (reversible in integers); per pixel,
+the palette's "same as left / above / above right?"; else a copy, LZ77's
+"the next n pixels are those d back" (the last distance again for one
+flag, a new one in Elias-gamma bits; found by a hash of three pixels, 48
+deep); else one of 256 colours seen lately (WebP's colour cache, a slot
+by hash, taken only where its eight bits cost less than the
+differences); else each channel's difference from JPEG-LS's median edge
+predictor, in contexts by the gradients, the error left and above
+(CALIC) and, for colour, luma's error. A cut file goes on with the
+prediction alone.
+
+Bytes, every NVDR file decoded back exact (`scripts/analysis/
+lossless_bench.sh`; ffmpeg's PNG at level 9, libwebp lossless method 6,
+libjxl effort 7). The screenshots are this project's own pages taken by
+Chromium, so their text is antialiased as on any screen:
+
+                              PNG      WebP      JXL      NVDR
+    chart (6 colours)          1917       268      513      427 (palette)
+    source code, dark theme  139758     32766    17470    33474
+    diagram (Mermaid)        187736     53964    97953    51478
+    page with photographs    472645    287636   233360   260115
+    the page, 1280x800       106859     38456    51237    40124
+    the page at 2x           210972     68602    72242    73644
+    photograph OIP           246772    150998   126619   147656
+    photograph montanha      642603    364500   307065   358281
+
+How it got there: the median predictor and the copies of neighbours
+alone gave 68 KB on the page and 106 on the diagram; LZ77 copies took
+them to 44 and 55; the error and luma contexts did almost nothing (-0.4
+to +0.8%); the colour cache, used wherever its colour was, made the
+screens 5 to 8% smaller and the photographs 2 to 4% larger, and chosen
+by cost it keeps the first and loses the second.
+
+Ahead of PNG by far, of WebP on the diagram and the mixed page, within
+4 to 7% of it on the plain pages; JPEG XL, whose patches reuse repeated
+glyphs whole, is half NVDR's size on the source code, and 15% under it
+on photographs. By default the still tools try it when a picture looks
+drawn (a fifth of its pixels the same as their left neighbour) and keep
+it when it costs less than coding with losses: the screenshots, code
+and diagram above come out lossless, the photographs and the mixed page
+lossy. `--lossless` forces it, `--no-lossless` leaves only the palette.
+
 ## Damaged input
 
 Every test until this point fed the decoders valid files, or valid files

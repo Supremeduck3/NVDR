@@ -226,6 +226,7 @@ int main(int argc, char** argv) {
     cfg.priors = 1;
     cfg.slices = NVDR_SLICES_AUTO;
     cfg.palette = 1;
+    cfg.lossless = NVDR_LOSSLESS_AUTO;
     cfg.directional = 1;
     int first = 2;
     if (argc > 2 && argv[2][0] != '-') { out_root = argv[2]; first = 3; }

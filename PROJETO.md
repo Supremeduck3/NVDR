@@ -124,6 +124,7 @@ Não precisa decorar; volte aqui quando um termo aparecer.
 | Fatias (`--slices`) | codificar uma faixa por núcleo do processador, e isolar estragos de rede | `nvdr_encode.inc`, `nvdr_header.inc` |
 | Modelos iniciais (versão 19; 18 os segurava mais frouxos) | o codificador começa já "sabendo" como fotos costumam ser; nos vídeos (formato 22), cada tipo de quadro e o campo de movimento também | `src/priors.h`, `src/seqpriors.h`, `nvdr_models.inc` |
 | Paleta (versão 20) | desenho, gráfico, captura de tela: até 256 cores guardadas como as cores e um índice por pixel, sem perda, quando sai menor | `nvdr_palette.inc` |
+| Sem perda (versão 21) | o mesmo com qualquer número de cores: cópias do vizinho e de trechos anteriores, cache de cores, previsão; capturas de tela perto do WebP sem perda e bem abaixo do PNG | `nvdr_lossless.inc` |
 | Transparência e perfil de cor | guardados depois das camadas, sem quebrar decodificadores antigos | `src/extras.c` |
 | Decodificar com buracos | mostrar o que chegou quando faltam pedaços do arquivo | `nvdr_decode.inc` |
 | Ocultação | faixa perdida vira um degradê em vez de cinza | `nvdr_planes.inc` |
