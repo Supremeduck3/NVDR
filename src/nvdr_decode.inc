@@ -411,6 +411,8 @@ static int decode_once(const uint8_t* data, size_t size, const size_t* holes, in
         cvs[k].txsel = (h.flags & NVDR_FLAG_TXSEL) != 0;
         cvs[k].legacy_modes = h.version < 14;
         cvs[k].halves = dirpred && h.version >= 15;
+        cvs[k].fq[0] = h.fq[0];
+        cvs[k].fq[1] = cvs[k].fq[2] = h.fq[1];
     }
     /* A picture predicted from a base cannot be decoded without it. */
     if (h.flags & NVDR_FLAG_INTER) {
@@ -440,7 +442,7 @@ static int decode_once(const uint8_t* data, size_t size, const size_t* holes, in
         for (int k = 0; k < 2; k++) models_fill((NvdrProb*)&tms[k], sizeof(TextureModels) / sizeof(NvdrProb));
     }
     if (h.version >= 18 && !(ctx && ctx->valid))
-        models_prior(&cm, &tms[0], &tms[1], dirpred, h.version >= 19 ? PRIOR_SEEN : PRIOR_SEEN_V18);
+        models_prior(&cm, &tms[0], &tms[1], dirpred, h.version == 18 || h.version == NVDR_VERSION_FQ_LOOSE ? PRIOR_SEEN_V18 : PRIOR_SEEN);
     cm0 = cm; tms0[0] = tms[0]; tms0[1] = tms[1];
     NvdrDecoder d0;
     /* A directional picture's texture comes with its colours, from the

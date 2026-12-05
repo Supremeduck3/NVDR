@@ -22,6 +22,7 @@ typedef struct {
     int txsel;                   /* NVDR_FLAG_TXSEL: a transform type per leaf */
     int legacy_modes;            /* a version 13 container: fifteen intra modes */
     int halves;                  /* whole nodes may be cut in two (v15, directional) */
+    int fq[3];                   /* FREQUENCY STEPS' strength, by component */
     int slice_top;               /* the first row of the slice being coded (SLICES) */
     uint8_t* base[3];            /* with it, the base picture on this canvas */
     uint8_t* flat[3];
@@ -410,9 +411,32 @@ static void conceal(Canvas* cv, const uint8_t* whole0, int tiles_x, int tiles_y)
     }
 }
 
+/*
+ * FREQUENCY STEPS (containers v22 and v23)
+ * ----------------------------------------
+ * The eye sees fine detail less than coarse, so the step can grow with
+ * frequency, as JPEG's tables and HEVC's scaling lists make it: at
+ * horizontal and vertical frequency u/w and v/h of a w x h leaf the step
+ * is the leaf's times 1 + fq/4 ((u/w)^2 + (v/h)^2), in sixteenths, fq
+ * from the header (0 to 15, luma's and colour's). An axis a transform
+ * type leaves untransformed (IDTX) has no frequency. The DC's step, and
+ * every step of a picture without them, is the leaf's.
+ */
+static int fq_mul16(int fq, int s, int tx, int p) {
+    if (!fq) return 16;
+    int w = SHAPE_W[s], h = SHAPE_H[s], u = p & (w - 1), v = p >> log2_int(w);
+    if (TX_H[tx] == TX_IDTX) u = 0;
+    if (TX_V[tx] == TX_IDTX) v = 0;
+    /* w and h are powers of two: the division by w^2 h^2 is a shift. */
+    int sh = 2 * (log2_int(w) + log2_int(h));
+    long num = 4L * fq * ((long)u * u * h * h + (long)v * v * w * w);
+    return 16 + (int)((num + (1L << (sh - 1))) >> sh);
+}
+static int fq_step(int step, int m16) { return (step * m16 + 8) >> 4; }
+
 /* The pixels the texture in scan positions [start, end) adds to a leaf
- * of shape s. */
-static void texture_residual(int s, int tx, const int* lv, int start, int end, int step, int* res) {
+ * of shape s, with FREQUENCY STEPS of strength fq. */
+static void texture_residual(int s, int tx, const int* lv, int start, int end, int step, int fq, int* res) {
     int w = SHAPE_W[s], count = w * SHAPE_H[s];
     int coef[NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
     memset(coef, 0, sizeof(int) * count);
@@ -420,7 +444,7 @@ static void texture_residual(int s, int tx, const int* lv, int start, int end, i
     for (int i = start; i < end; i++) {
         if (!lv[i]) continue;
         int p = scan_pos[s][i], u = p & (w - 1), v = p >> sh;
-        coef[p] = clamp_coef((long)lv[i] * step);
+        coef[p] = clamp_coef((long)lv[i] * (fq ? fq_step(step, fq_mul16(fq, s, tx, p)) : step));
         if (u > mu) mu = u;
         if (v > mv) mv = v;
     }
@@ -443,6 +467,6 @@ static void add_residual(Canvas* cv, int c, int x, int y, int w, int h, const in
 static void apply_texture(Canvas* cv, int c, int x, int y, int s, int tx, const int* lv,
                           int start, int end, int step) {
     int res[NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
-    texture_residual(s, tx, lv, start, end, step, res);
+    texture_residual(s, tx, lv, start, end, step, cv->fq[cv->comp0 + c], res);
     add_residual(cv, c, x, y, SHAPE_W[s], SHAPE_H[s], res);
 }

@@ -60,9 +60,10 @@ static void usage(const char* argv0) {
         "                   pixel (container 20), which a picture of 256 colours or\n"
         "                   fewer otherwise is when that is smaller\n"
         "  --tune T         perceptual (the default): spend the bytes where the eye\n"
-        "                   sees them, --aq 0.6 --hf 2 (4 to 10%% fewer bytes for the\n"
-        "                   same SSIMULACRA2 or Butteraugli, 5%% more for the same\n"
-        "                   PSNR); psnr: --no-aq --hf 0, the best PSNR\n"
+        "                   sees them, --aq 0.6 --hf 2 --fq 8 (10 to 20%% fewer bytes\n"
+        "                   for the same SSIMULACRA2, 5 to 15%% for the same\n"
+        "                   Butteraugli, about 10%% more for the same PSNR);\n"
+        "                   psnr: --no-aq --hf 0 --fq 0, the best PSNR\n"
         "  --aq S           adaptive quantisation: coarser steps where the picture is\n"
         "                   busy and the eye misses the error, finer where it is\n"
         "                   smooth, S sixths of a doubling per doubling of a tile's\n"
@@ -70,6 +71,10 @@ static void usage(const char* argv0) {
         "  --hf K           weigh the error of fine detail by 1 / (1 + K f^2), f its\n"
         "                   frequency from 0 to 1 each way, so it goes first (0: all\n"
         "                   frequencies alike)\n"
+        "  --fq L[,C]       steps that grow with frequency, 1 + L/4 f^2 times the\n"
+        "                   leaf's for luma (C for colour, L if not given), 0 to 15:\n"
+        "                   container 22, which decoders before it cannot read\n"
+        "                   (0: flat steps, container 19)\n"
         "  --no-priors      start the models from even odds, as before container 18,\n"
         "                   instead of from the built-in priors (up to 3%% bigger)\n"
         "  --no-rdoq        round texture levels with the dead zone instead of\n"
@@ -92,6 +97,7 @@ int main(int argc, char** argv) {
     cfg.lossless = NVDR_LOSSLESS_AUTO;
     cfg.aq = NVDR_AQ_DEFAULT;   /* see NOTEBOOK.md, "Perceptual quality" */
     cfg.hf_weight = NVDR_HF_DEFAULT;
+    cfg.fq_luma = cfg.fq_chroma = NVDR_FQ_DEFAULT;
     int quiet = 0, tile_q_test = 0, no_extras = 0;
 
     for (int i = 3; i < argc; i++) {
@@ -109,10 +115,19 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--aq") && i + 1 < argc) cfg.aq = (float)atof(argv[++i]);
         else if (!strcmp(argv[i], "--no-aq")) cfg.aq = 0;
         else if (!strcmp(argv[i], "--hf") && i + 1 < argc) cfg.hf_weight = (float)atof(argv[++i]);
+        else if (!strcmp(argv[i], "--fq") && i + 1 < argc) {
+            const char* v = argv[++i];
+            cfg.fq_luma = cfg.fq_chroma = atoi(v);
+            const char* comma = strchr(v, ',');
+            if (comma) cfg.fq_chroma = atoi(comma + 1);
+        }
         else if (!strcmp(argv[i], "--tune") && i + 1 < argc) {
             const char* v = argv[++i];
-            if (!strcmp(v, "psnr")) { cfg.aq = 0; cfg.hf_weight = 0; }
-            else if (!strcmp(v, "perceptual")) { cfg.aq = NVDR_AQ_DEFAULT; cfg.hf_weight = NVDR_HF_DEFAULT; }
+            if (!strcmp(v, "psnr")) { cfg.aq = 0; cfg.hf_weight = 0; cfg.fq_luma = cfg.fq_chroma = 0; }
+            else if (!strcmp(v, "perceptual")) {
+                cfg.aq = NVDR_AQ_DEFAULT; cfg.hf_weight = NVDR_HF_DEFAULT;
+                cfg.fq_luma = cfg.fq_chroma = NVDR_FQ_DEFAULT;
+            }
             else { fprintf(stderr, "--tune takes psnr or perceptual\n"); return 2; }
         }
         else if (!strcmp(argv[i], "--no-rdoq")) cfg.rdoq = 0;

@@ -179,7 +179,7 @@ int main(int argc, char** argv) {
         for (int variant = 0; variant < 13 && nseeds < 64; variant++) {
             NvdrConfig c = cfg;
             if (variant == 5) { if (!tq) continue; c.tile_q = tq; }
-            if (variant == 6) { c.directional = 1; c.q = 30; }
+            if (variant == 6) { c.directional = 1; c.q = 30; c.fq_luma = 6; c.fq_chroma = 9; }
             if (variant == 7) { c.base = &img; c.q = 30; }   /* every leaf could be INTER */
             if (variant == 1) c.q = 1;
             if (variant == 2) c.q = 200;
@@ -187,7 +187,7 @@ int main(int argc, char** argv) {
             if (variant == 2) c.band = 32;
             if (variant == 4) { c.grain = NVDR_GRAIN_ON; c.q = 40; }
             if (variant == 8) { c.slices = 1; c.tile_q = tq; c.q = 30; }
-            if (variant == 12) { c.aq = 1.5f; c.hf_weight = 4.0f; c.grain = NVDR_GRAIN_AUTO; c.slices = NVDR_SLICES_AUTO; }
+            if (variant == 12) { c.aq = 1.5f; c.hf_weight = 4.0f; c.fq_luma = 15; c.fq_chroma = 3; c.grain = NVDR_GRAIN_AUTO; c.slices = NVDR_SLICES_AUTO; }
             if (variant == 9) c.q = 60;
             if (variant == 11) c.lossless = NVDR_LOSSLESS_ON;   /* container 21 */
             /* The picture in eight colours, which the palette (container

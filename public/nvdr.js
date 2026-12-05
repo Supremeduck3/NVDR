@@ -21,6 +21,8 @@ export const VERSION = 16;          // what a container without slices or priors
 export const VERSION_SLICES = 19;   // slices, priors or both; 18 held the priors more loosely, 17 had none
 export const VERSION_PALETTE = 20;  // a picture of few colours: PALETTE in src/nvdr_palette.inc
 export const VERSION_LOSSLESS = 21; // a picture sent exactly: LOSSLESS in src/nvdr_lossless.inc
+export const VERSION_FQ = 22;       // 19 with steps that grow with frequency (23: 18 with them),
+export const VERSION_FQ_LOOSE = 23; // FREQUENCY STEPS in src/nvdr_planes.inc
 const HEADER_SIZE = 32;
 const MAX_PIXELS = 1 << 27; // NVDR_MAX_PIXELS
 export const LAYERS = 3;
@@ -71,7 +73,8 @@ export function readHeader(buffer) {
     // having fifteen intra modes.
     if (v.getUint32(0, true) !== MAGIC) return null;
     if (v.getUint8(4) === VERSION_PALETTE || v.getUint8(4) === VERSION_LOSSLESS) return paletteHeader(v);
-    if (v.getUint8(4) < 13 || v.getUint8(4) > VERSION_SLICES) return null;
+    const ver = v.getUint8(4);
+    if (ver < 13 || (ver > VERSION_SLICES && ver !== VERSION_FQ && ver !== VERSION_FQ_LOOSE)) return null;
     const h = {
         version: v.getUint8(4),
         width: v.getUint16(6, true),
@@ -85,8 +88,16 @@ export function readHeader(buffer) {
         band: v.getUint8(28),
         deblock: [DB_LEVEL, DB_LEVEL],
         grainLen: v.getUint8(29),
-        grain: null
+        grain: null,
+        fq: [0, 0]
     };
+    // Mirrors read_header(): versions 22 and 23 keep the frequency steps'
+    // strengths in the top four bits of the steps.
+    if (h.version >= VERSION_FQ) {
+        h.fq = [h.qLuma >> 12, h.qChroma >> 12];
+        h.qLuma &= 0xfff; h.qChroma &= 0xfff;
+        if (!h.fq[0] && !h.fq[1]) return null;
+    }
     // Mirrors read_header(): a directional picture's band is 0, and from
     // version 16 its byte holds the deblocking levels, luma's low.
     if ((h.flags & FLAG_DIRPRED) && h.version >= 16) {

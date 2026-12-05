@@ -188,6 +188,12 @@ typedef struct {
      * frequency alike; the still tools use NVDR_HF_DEFAULT. Never on a
      * residual or a picture predicted from a base. */
     float hf_weight;
+    /* Steps that grow with frequency, luma's and colour's strength, 0 to
+     * 15 (FREQUENCY STEPS in nvdr_planes.inc): container v22 (v23 with
+     * version 18's priors), which decoders before it refuse. 0, the
+     * default, keeps every step flat. Pictures only: never a residual,
+     * one predicted from a base, or a sequence's frame. */
+    int   fq_luma, fq_chroma;
     /* Restart points: every `slices` rows of tiles start a slice, whose
      * part of each layer is a stream of its own, coded from the models as
      * they stood at the start of the picture, with colours predicted
@@ -229,6 +235,7 @@ typedef struct {
 #define NVDR_LOSSLESS_ON   2
 #define NVDR_AQ_DEFAULT 0.6f   /* the still tools' aq and hf_weight: */
 #define NVDR_HF_DEFAULT 2.0f   /* see NOTEBOOK.md, "Perceptual quality" */
+#define NVDR_FQ_DEFAULT 8      /* and fq_luma, fq_chroma ("Frequency steps") */
 
 #define NVDR_SLICES_AUTO (-1)
 
@@ -265,7 +272,11 @@ NvdrConfig nvdr_default_config(void);
 #define NVDR_VERSION_SLICES 19          /* slices, priors or both; 18: the priors held more
                                            loosely, 17: slices from even odds */
 /* 20 is a palette picture (PALETTE in nvdr_palette.inc), 21 a lossless
- * one (LOSSLESS in nvdr_lossless.inc). */
+ * one (LOSSLESS in nvdr_lossless.inc). 22 is 19, and 23 is 18, with
+ * steps that grow with frequency (FREQUENCY STEPS in nvdr_planes.inc):
+ * their strengths in the top four bits of the two steps. */
+#define NVDR_VERSION_FQ       22
+#define NVDR_VERSION_FQ_LOOSE 23
 #define NVDR_HEADER_SIZE 32
 #define NVDR_FLAG_RESIDUAL 0x01         /* colours predicted as 128 */
 #define NVDR_FLAG_DEBLOCK  0x02         /* leaf seams filtered after decoding */
@@ -297,6 +308,9 @@ typedef struct {
      * byte that holds `slice_rows` included (0 before version 17). */
     uint8_t  slice_rows;
     uint32_t table_len;
+    /* Container 22 and 23: how fast the step grows with frequency, luma's
+     * and colour's, 0 to 15 (0 flat; see FREQUENCY STEPS). */
+    uint8_t  fq[2];
     uint32_t stored_bytes[NVDR_LAYERS];
     /* Filled by the encoder only: leaves of 4, 8, 16 and 32 pixels, and
      * how many of them carry texture. */

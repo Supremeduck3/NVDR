@@ -3755,6 +3755,71 @@ Butteraugli: XYB colour, an adaptive quantisation field per 8x8 block,
 and frequency-weighted quantisation in the format itself. Those are
 the next places to look.
 
+## Frequency steps (containers 22 and 23)
+
+The weighting in rdoq() only chooses which levels go; the steps stay
+flat. JPEG's tables and HEVC's scaling lists make the step itself grow
+with frequency, which the decoder has to know. FREQUENCY STEPS in
+nvdr_planes.inc: at horizontal and vertical frequency u/w, v/h of a
+w x h leaf the step is the leaf's times 1 + fq/4 ((u/w)^2 + (v/h)^2), in
+sixteenths (integer, w and h powers of two, so the same in C and
+WebAssembly), fq 0 to 15 for luma and for colour; an axis a transform
+type leaves untransformed has no frequency, and the DC keeps the leaf's
+step. With fq 8 the finest coefficient of a leaf has about 4.75 times
+its step.
+
+The header had no flag left, but steps never reach 4096: container 22
+is 19, and 23 is 18, with the two strengths in the top four bits of the
+two steps. Decoders before it refuse them (`--fq 0` writes 19 as
+before). In the encoder each scan position's step comes from a table
+built once a picture, and rdoq() weighs a level's error by its step
+squared over the leaf's, times the hf weight: as fast as before, and
+with fq 0 every file byte for byte what it was.
+
+On top of the earlier default (aq 0.6, hf 2), samples (PSNR-Y /
+SSIMULACRA2 / Butteraugli):
+
+    fq 2, hf 0      -1.2%   -0.4%   +0.8%
+    fq 2            +0.2%   -3.4%   -2.0%
+    fq 4            +2.0%   -6.2%   -3.9%
+    fq 8, hf 0      +5.1%   -8.7%   -6.1%
+    fq 8            +6.0%   -9.9%   -7.0%
+    fq 12           +12.4% -11.5%   -8.7%
+    fq 15           +15.4% -13.1%   -8.9%
+    fq 8 luma, colour 0 / 4 / 12:   -8.7 / -9.6 / -9.6% and -5.9 / -6.3 / -7.3%
+
+On the camera crops two noisy photographs (canon_5d2, iss030) went
+4:4:4 at some q, 40 to 75% more bytes for their colour noise:
+frequency steps make whole colour cheaper, and the choice between the
+modes weighs colour error at 0.5 of luma's. With 4:2:0 held, fq 8 is
+-3.7% / -5.1% / +0.8% (PSNR helps too: coarser fine steps code noise
+more cheaply). So the choice now weighs colour at 0.35 when the encoder
+is tuned for the eye (CHROMA_AUTO_WEIGHT_EYE): both photographs halve
+their colour again, as does one thumbnail at one q.
+
+The default is now fq 8 with aq 0.6 and hf 2:
+
+                                      PSNR-Y   SSIM-Y   SSIMULACRA2   Butteraugli
+    samples, vs the earlier default    +4.6%    -1.0%     -10.3%         -7.3%
+    samples, vs --tune psnr           +12.5%    -0.5%     -19.3%        -16.4%
+    camera, vs the earlier default     -3.2%    -5.3%      -5.9%         +0.8%
+    camera, vs --tune psnr             -0.3%    -5.1%     -14.4%         -3.8%
+
+Against the other codecs (+ = NVDR needs more bytes):
+
+                         PSNR-Y   SSIMULACRA2   Butteraugli
+    samples   vs WebP     -5.4%     -14.1%        -37.7%
+              vs JPEG XL -13.3%      +3.6%         +4.8%
+              vs AV1     +52.3%      +2.1%         +3.1%
+    camera    vs WebP    -40.8%     -18.5%        -26.4%
+              vs JPEG XL  -6.8%     +22.9%        +30.3%
+              vs AV1     +51.5%     +34.7%        +43.2%
+
+On thumbnails NVDR is now within 2 to 5% of AV1 and JPEG XL by both
+perceptual metrics (it was 12 to 16% behind with AQ alone); at a
+camera's scale it is still 23 to 43% behind them. AV1's PSNR lead is
+what tuning for the eye gives up: libaom here is tuned for PSNR.
+
 ## Damaged input
 
 Every test until this point fed the decoders valid files, or valid files
