@@ -68,7 +68,7 @@ one does 49% (5% loss in bursts), and the worst tenth of the draws show
     make check           # the regression gate
     make fuzz            # the decoders under ASan and UBSan
 
-    ./nvdr_encode photo.jpg out.nvdr --directional --slices auto
+    ./nvdr_encode photo.jpg out.nvdr --directional     # in slices, one per core
     ./nvdr_decode out.nvdr out.png --compare photo.jpg
     ./nvdr_batch ~/Photos -r                 # a whole folder, one image per core
     ./nvdr_png out.nvdr share.png            # the same file, as a PNG

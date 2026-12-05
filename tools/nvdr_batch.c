@@ -207,7 +207,8 @@ static void usage(const char* a0) {
         "  --force          code images whose output is already newer than them\n"
         "  --progressive    the layered mode instead of the directional one\n"
         "  --slices N       a restart point every N rows of tiles, for links that\n"
-        "                   lose packets (0 none, the default; auto by height)\n"
+        "                   lose packets and for the cores (auto by height, the\n"
+        "                   default; 0 none)\n"
         "  --q N            quantiser step (default 24; smaller is better and larger)\n"
         "  --fast           try the other transform types only on the two cheapest\n"
         "                   modes of a leaf, ranked without RDOQ: about 3.5 times\n"
@@ -223,6 +224,7 @@ int main(int argc, char** argv) {
     int deep = 0, force = 0, jobs = 0, as_nvdr = 1, as_png = 0;
     NvdrConfig cfg = nvdr_default_config();
     cfg.priors = 1;
+    cfg.slices = NVDR_SLICES_AUTO;
     cfg.palette = 1;
     cfg.directional = 1;
     int first = 2;

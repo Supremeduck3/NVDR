@@ -43,8 +43,9 @@ static void usage(const char* argv0) {
         "  --no-halves      with --directional, never cut a node in two\n"
         "  --slices N       a restart point every N rows of tiles (32 px each): a lost\n"
         "                   packet then costs only the rest of its slice, and slices\n"
-        "                   are encoded side by side, one per core (0 none, default;\n"
-        "                   auto: about sixteen slices, by the picture's height)\n"
+        "                   are encoded side by side, one per core (auto, the\n"
+        "                   default: about sixteen slices by the picture's height,\n"
+        "                   about 2x faster and 1%% larger; 0 for none)\n"
         "  --fast           with --directional, try the other transform types only on\n"
         "                   the two cheapest modes of a leaf and rank them without\n"
         "                   RDOQ (about 3.5x faster, ~1%% bigger)\n"
@@ -71,6 +72,7 @@ int main(int argc, char** argv) {
     const char* out_path = argv[2];
     NvdrConfig cfg = nvdr_default_config();
     cfg.priors = 1;
+    cfg.slices = NVDR_SLICES_AUTO;   /* one slice per core: see NOTEBOOK.md, "Encoding video faster" */
     cfg.palette = 1;
     int quiet = 0, tile_q_test = 0, no_extras = 0;
 
