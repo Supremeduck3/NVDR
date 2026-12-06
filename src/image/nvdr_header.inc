@@ -55,7 +55,7 @@ static void restore_planes(const NvdrHeader* h, NvdrRestorePlane* g) {
  *
  * What it costs is each part starting its models afresh and flushing its
  * coder, and the colours along a slice's top edge predicted from the left
- * alone: see NOTEBOOK.md, "Over a bad link". Progressive pictures only.
+ * alone: see doc/NOTEBOOK.md, "Over a bad link". Progressive pictures only.
  */
 static int read_leb(const uint8_t* p, size_t size, size_t* at, uint32_t* v) {
     uint32_t x = 0;

@@ -5,19 +5,19 @@
   "private": true,
   "license": "Apache-2.0",
   "exports": {
-    ".": "./public/nvdr.js",
-    "./sequence": "./public/nvdrv.js",
-    "./album": "./public/nvda.js",
-    "./png": "./public/nvdr-png.js",
-    "./fec": "./public/nvdr-fec.js",
-    "./wasm": "./public/nvdr-wasm.js",
-    "./element": "./public/nvdr-img.js",
-    "./nvdr.wasm": "./public/nvdr.wasm"
+    ".": "./web/public/nvdr.js",
+    "./sequence": "./web/public/nvdrv.js",
+    "./album": "./web/public/nvda.js",
+    "./png": "./web/public/nvdr-png.js",
+    "./fec": "./web/public/nvdr-fec.js",
+    "./wasm": "./web/public/nvdr-wasm.js",
+    "./element": "./web/public/nvdr-img.js",
+    "./nvdr.wasm": "./web/public/nvdr.wasm"
   },
   "files": [
-    "public/package.json",
-    "public/*.js",
-    "public/nvdr.wasm",
+    "web/public/package.json",
+    "web/public/*.js",
+    "web/public/nvdr.wasm",
     "tools/*.mjs",
     "README.md"
   ],
@@ -26,9 +26,9 @@
     "nvdr-recv": "tools/nvdr_recv.mjs"
   },
   "scripts": {
-    "start": "node server.js",
-    "lan": "node server.js --lan",
-    "test": "python3 scripts/verify.py"
+    "start": "node web/server/server.js",
+    "lan": "node web/server/server.js --lan",
+    "test": "python3 tests/verify.py"
   },
   "engines": {
     "node": ">=18"

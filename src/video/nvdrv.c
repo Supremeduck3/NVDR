@@ -480,7 +480,7 @@ static void block_search(const NvdrImage* cur, const NvdrImage* ref, int block, 
  * a pan of 1.12 px a frame or a slow zoom, and with a transform coding the
  * residual, the misalignment it leaves is texture over the whole frame,
  * which is the most expensive thing to code. Measured on two frames of the
- * clean clip against the source (scripts/analysis/subpel), quarter pixels
+ * clean clip against the source (research/subpel), quarter pixels
  * cut the residual's bytes by 65% and raised PSNR by 3 dB.
  *
  * Between whole pixels the reference is interpolated the way H.264 does
@@ -833,7 +833,7 @@ static void mv_models_init(MvModels* m) {
  * instead, as a still's slices do (PRIORS in nvdr_models.inc): the
  * predicted frames from seqpriors.h's table for their class, the intra
  * frame from the stills' directional table, the field from seqpriors.h's
- * table for P or B frames. scripts/analysis/seqpriors.c makes
+ * table for P or B frames. research/seqpriors.c makes
  * seqpriors.h from what the encoder's runs ended with (NVDRV_DUMP).
  * Each probability is taken as if SEQ_PRIOR_SEEN symbols had set it.
  */
@@ -847,7 +847,7 @@ typedef struct {
     NvdrProb split_m[3], not_bi[3], bwd[3], direct_m[3];
 } FieldModels;
 _Static_assert(sizeof(FieldModels) / sizeof(NvdrProb) == NVDRV_FIELD_PRIOR_COUNT,
-               "seqpriors.h was made for other models: run scripts/analysis/seqpriors.c again");
+               "seqpriors.h was made for other models: run research/seqpriors.c again");
 /* The class tables are as long as a still's models: checked where an
  * encoder or decoder opens (nvdr_context_prior_count()). */
 
@@ -859,7 +859,7 @@ static void field_models_init(FieldModels* m, int priors, int two) {
         p[i] = priors ? ((NvdrProb)t[i] << 7 | 64) | (NvdrProb)SEQ_PRIOR_SEEN << 16 : NVDR_PROB_INIT;
 }
 
-/* Training (scripts/analysis/seqpriors.c): with NVDRV_DUMP set, the
+/* Training (research/seqpriors.c): with NVDRV_DUMP set, the
  * encoder appends what each run of models ended with, as a tag (a frame
  * class, 0 to 3, then a context; 4 or 5, a P or B field's models) and
  * the bytes. It then writes format 21, from even odds, so that what it
@@ -2681,7 +2681,7 @@ static int q_for(const NvdrvEncoder* e, int kind, int level) {
      * went too far on the clean one. Quality falls down a group of
      * pictures more than AV1's does, and that is right for NVDRV: its
      * prediction is weaker, so the intra frame and the anchors it is
-     * built from are worth more (NOTEBOOK.md, "Is the intra frame the
+     * built from are worth more (doc/NOTEBOOK.md, "Is the intra frame the
      * gap?"). */
     int pq = e->cfg.pred_q > 0 ? e->cfg.pred_q
            : e->cfg.bframes > 0 ? (q * 8 + 2) / 5 : (q * 6 + 2) / 5;
@@ -2987,7 +2987,7 @@ static int code_frame(NvdrvEncoder* e, const NvdrImage* src, int display, int fo
          * leaves less coded, where the frame was otherwise coded both
          * ways: it keeps most of what two anchors gain on one clip and two
          * thirds on another, and saves almost no time, the search being
-         * where the time is (NOTEBOOK.md, "P frames from two anchors"). */
+         * where the time is (doc/NOTEBOOK.md, "P frames from two anchors"). */
         Coded t[2];
         memset(t, 0, sizeof(t));
         t[0].estimate = t[1].estimate = 1;

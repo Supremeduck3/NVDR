@@ -532,7 +532,7 @@ static void load_block(Canvas* cv, int x, int y, int n, const uint8_t* buf) {
  * config's hf_weight): the eye sees fine detail less than coarse, so a
  * high-frequency level that is barely worth its bits goes, as a JPEG
  * table or an HEVC scaling list would drop it, by the encoder's choice
- * alone. See NOTEBOOK.md, "Perceptual quality". Returns 0, with neither
+ * alone. See doc/NOTEBOOK.md, "Perceptual quality". Returns 0, with neither
  * filled, when every position has the leaf's step and weighs 1. */
 static int quant_steps(const Enc* e, int comp, int sh, int tx, int step, int count, double* qs, double* wt) {
     int fq = e->fq[comp];
@@ -1050,7 +1050,7 @@ static void code_slice(const Enc* start, int ty0, int ty1, SliceOut* o, const do
  * small picture is more often drawn than photographed, and a drawn ramp
  * is a ramp in YCbCr but a curve in XYB: the regression gate's
  * 256 x 256 gradient came out 14% larger and 7 dB worse, and worse by
- * SSIMULACRA2 and Butteraugli too (NOTEBOOK.md, "XYB"). */
+ * SSIMULACRA2 and Butteraugli too (doc/NOTEBOOK.md, "XYB"). */
 #define SMALL_PICTURE_XYB (256 * 256)
 static int xyb_wanted(const NvdrConfig* cfg, const NvdrImage* img, const NvdrContext* ctx) {
     return cfg->xyb && !cfg->residual && !cfg->base && !ctx &&
@@ -1722,7 +1722,7 @@ int nvdr_encode_mem_ctx(uint8_t** out_buf, size_t* out_len, const NvdrImage* img
  * picture's by how far the tile's activity is from the picture's mean:
  * `aq` sixths of a doubling for each doubling of the variance of its 8x8
  * luma blocks (their mean log2), carried in the tile offsets (tile_q)
- * the decoder already reads. See NOTEBOOK.md, "Perceptual quality". */
+ * the decoder already reads. See doc/NOTEBOOK.md, "Perceptual quality". */
 static int8_t* aq_offsets(const NvdrImage* img, int tile, float strength) {
     int tx = (img->width + tile - 1) / tile, ty = (img->height + tile - 1) / tile;
     size_t nt = (size_t)tx * ty;

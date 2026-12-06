@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * NVDR still images, format v10. See nvdr.h for the design; NOTEBOOK.md
+ * NVDR still images, format v10. See nvdr.h for the design; doc/NOTEBOOK.md
  * for the measurements behind it.
  */
-/* NVDR_WASM builds the decoder for the browser (wasm/): no files, no
+/* NVDR_WASM builds the decoder for the browser (web/wasm/): no files, no
  * image formats, no zlib; everything else is the same code. */
 #ifndef NVDR_WASM
 #define STB_IMAGE_IMPLEMENTATION

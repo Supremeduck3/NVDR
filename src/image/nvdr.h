@@ -10,8 +10,8 @@
  * DCT at the same size it was 6 to 11 dB behind on every sample, and the
  * reason was structural: a flat rectangle cannot hold texture finer than
  * the smallest tile, so the finest level spent most of the file
- * subdividing into grain (see NOTEBOOK.md, "A texture layer, measured"). v9
- * lives on in reference/nvdr_v9 so the numbers measured with it stay
+ * subdividing into grain (see doc/NOTEBOOK.md, "A texture layer, measured"). v9
+ * lives on in archive/nvdr_v9 so the numbers measured with it stay
  * reproducible.
  *
  * In v10 the quadtree keeps its job of deciding where detail is, and each
@@ -240,7 +240,7 @@ typedef struct {
 #define NVDR_LOSSLESS_AUTO 1
 #define NVDR_LOSSLESS_ON   2
 #define NVDR_AQ_DEFAULT 0.6f   /* the still tools' aq and hf_weight: */
-#define NVDR_HF_DEFAULT 2.0f   /* see NOTEBOOK.md, "Perceptual quality" */
+#define NVDR_HF_DEFAULT 2.0f   /* see doc/NOTEBOOK.md, "Perceptual quality" */
 #define NVDR_FQ_DEFAULT 8      /* and fq_luma, fq_chroma ("Frequency steps") */
 
 #define NVDR_SLICES_AUTO (-1)

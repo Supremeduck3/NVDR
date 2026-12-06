@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * In-loop restoration: internal to the codec (nvdr.c), mirrored by the
- * restoration functions in public/nvdr.js. See restore.c.
+ * restoration functions in web/public/nvdr.js. See restore.c.
  *
  * A container whose header bytes 30 and 31 are not zero carries, after
  * the grain parameters and before layer 0, that many bytes (`restore_len`)

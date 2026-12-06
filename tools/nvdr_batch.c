@@ -19,7 +19,7 @@
  *
  *   [3/120] viagem/praia.jpg  3.1 MB -> 214.0 KB (6.8%)  4.2 s
  *
- * and the page's batch mode (server.js, /batch) reads these lines.
+ * and the page's batch mode (web/server/server.js, /batch) reads these lines.
  */
 #include "nvdr.h"
 #include "extras.h"
@@ -228,7 +228,7 @@ int main(int argc, char** argv) {
     cfg.slices = NVDR_SLICES_AUTO;
     cfg.palette = 1;
     cfg.lossless = NVDR_LOSSLESS_AUTO;
-    cfg.aq = NVDR_AQ_DEFAULT;   /* tuned for the eye (NOTEBOOK.md, "Perceptual quality") */
+    cfg.aq = NVDR_AQ_DEFAULT;   /* tuned for the eye (doc/NOTEBOOK.md, "Perceptual quality") */
     cfg.hf_weight = NVDR_HF_DEFAULT;
     cfg.fq_luma = cfg.fq_chroma = NVDR_FQ_DEFAULT;
     cfg.xyb = 1;

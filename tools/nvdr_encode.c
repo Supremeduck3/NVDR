@@ -96,10 +96,10 @@ int main(int argc, char** argv) {
     const char* out_path = argv[2];
     NvdrConfig cfg = nvdr_default_config();
     cfg.priors = 1;
-    cfg.slices = NVDR_SLICES_AUTO;   /* one slice per core: see NOTEBOOK.md, "Encoding video faster" */
+    cfg.slices = NVDR_SLICES_AUTO;   /* one slice per core: see doc/NOTEBOOK.md, "Encoding video faster" */
     cfg.palette = 1;
     cfg.lossless = NVDR_LOSSLESS_AUTO;
-    cfg.aq = NVDR_AQ_DEFAULT;   /* see NOTEBOOK.md, "Perceptual quality" */
+    cfg.aq = NVDR_AQ_DEFAULT;   /* see doc/NOTEBOOK.md, "Perceptual quality" */
     cfg.hf_weight = NVDR_HF_DEFAULT;
     cfg.fq_luma = cfg.fq_chroma = NVDR_FQ_DEFAULT;
     cfg.xyb = 1;

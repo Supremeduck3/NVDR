@@ -26,7 +26,7 @@
  * 41 of the PNG (signature 8, IHDR 25, the chunk's length and type 8): a
  * viewer streaming the PNG can start decoding the NVDR inside it as soon
  * as it arrives, as nvdr-img.js does. What it holds names itself by its
- * own magic (NVDR, NVDA or NVDV). public/nvdr-png.js reads and writes the
+ * own magic (NVDR, NVDA or NVDV). web/public/nvdr-png.js reads and writes the
  * same layout.
  *
  * Services that recompress what they are sent (most social networks and

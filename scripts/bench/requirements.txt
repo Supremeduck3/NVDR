@@ -1,9 +1,0 @@
-# The benchmark's Python side, pinned (scripts/bench/bench.py).
-numpy==2.4.6
-scipy==1.17.1
-pillow==13.0.0
-imagecodecs==2026.3.6
-ssimulacra2==0.3.0
-# for `fetch photos` (scripts/fetch_photos.py develops raw files)
-rawpy
-imageio

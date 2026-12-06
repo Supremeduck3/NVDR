@@ -53,7 +53,7 @@
  * Every eighth frame by default is an anchor (an I or P frame); the seven
  * between are B frames, coded after it, halfway first, and predicted per
  * block from the nearest decoded frame before, the nearest after, or the
- * mean of both. See "B frames" in NOTEBOOK.md.
+ * mean of both. See "B frames" in doc/NOTEBOOK.md.
  */
 #ifndef NVDRV_H
 #define NVDRV_H
@@ -242,7 +242,7 @@ typedef struct NvdrvDecoder NvdrvDecoder;
 int  nvdrv_decode_open(NvdrvDecoder** out, const char* path, NvdrvInfo* info);
 /* The same from bytes in memory: `data` (malloc'd, `size` bytes) becomes
  * the decoder's, freed by nvdrv_decode_close(), or here on failure. What
- * the browser's decoder opens (wasm/api.c). */
+ * the browser's decoder opens (web/wasm/api.c). */
 int  nvdrv_decode_open_mem(NvdrvDecoder** out, uint8_t* data, size_t size, NvdrvInfo* info);
 
 /*

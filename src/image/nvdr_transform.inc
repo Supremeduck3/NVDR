@@ -126,7 +126,7 @@ static const int cos_table[33] = {
  * a basis function that is a constant, so the colour's correction goes
  * with the rest of the texture, which is then coded from scan position 0
  * against the same models as the DCT's (a set of their own did worse:
- * see NOTEBOOK.md, "Adaptive transforms").
+ * see doc/NOTEBOOK.md, "Adaptive transforms").
  */
 #define TX_DCT    0
 #define TX_ADST   1
@@ -390,7 +390,7 @@ static void ycc_to_rgb(int y, int cb, int cr, unsigned char* p) {
  *     Y' = 300 Y,   X' = 128 + 3500 X,   B' = 128 + 320 (B - Y)
  *
  * so white is Y' 253.6 and every grey has X' = B' = 128; the two scales
- * weigh X and B against Y (measured: see NOTEBOOK.md, "XYB"). The
+ * weigh X and B against Y (measured: see doc/NOTEBOOK.md, "XYB"). The
  * encoder converts in doubles; the decoder back in integers only, so C
  * and WebAssembly agree to the bit: 24-bit fixed point for the cube and
  * the inverse matrix, and the 255 linear values half-way between sRGB

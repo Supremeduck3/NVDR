@@ -9,9 +9,8 @@ This product includes third-party software:
     stb_image v2.30 by Sean Barrett, http://nothings.org/stb
     Public domain (or MIT, at your choice), as stated in the file.
 
-Not covered by the licence above:
+Public domain, not covered by the licence above:
 
-  samples/*.jpg
-    Test pictures of unknown origin and rights, kept only for local
-    regression tests. They are not part of the licensed work and must
-    not be redistributed with it.
+  tests/images/*.jpg
+    Reduced from photographs taken aboard the International Space
+    Station (NASA, iss030e122639 and iss042e297200); see its README.

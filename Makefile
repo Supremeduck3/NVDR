@@ -19,29 +19,38 @@ CODEC   = src/image/nvdr.c src/common/entropy.c src/common/grain.c src/common/re
 HEADERS = src/image/nvdr.h src/common/entropy.h src/common/grain.h src/common/restore.h src/image/priors.h src/common/extras.h $(wildcard src/image/nvdr_*.inc)
 SEQ     = $(CODEC) src/video/nvdrv.c src/video/mc.c
 SEQ_H   = $(HEADERS) src/video/nvdrv.h src/video/mc.h src/video/seqpriors.h
-TOOLS   = nvdr_encode nvdr_decode nvdrv_encode nvdrv_decode nvdr_album nvdr_png nvdr_batch
+# Everything built goes to build/: the tools, the fuzzer, the library and
+# its objects, and the research programs the targets below need.
+TOOLS   = $(addprefix build/,nvdr_encode nvdr_decode nvdrv_encode nvdrv_decode nvdr_album nvdr_png nvdr_batch)
 
 all: $(TOOLS)
 
-nvdr_encode: tools/nvdr_encode.c $(CODEC) $(HEADERS)
+build/nvdr_encode: tools/nvdr_encode.c $(CODEC) $(HEADERS)
+	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/nvdr_encode.c $(CODEC) $(LDLIBS)
 
-nvdr_decode: tools/nvdr_decode.c $(CODEC) $(HEADERS)
+build/nvdr_decode: tools/nvdr_decode.c $(CODEC) $(HEADERS)
+	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/nvdr_decode.c $(CODEC) $(LDLIBS)
 
-nvdr_album: tools/nvdr_album.c src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
+build/nvdr_album: tools/nvdr_album.c src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
+	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/nvdr_album.c src/album/nvda.c $(SEQ) $(LDLIBS)
 
-nvdr_batch: tools/nvdr_batch.c src/common/pngwrap.c src/common/pngwrap.h $(CODEC) $(HEADERS)
+build/nvdr_batch: tools/nvdr_batch.c src/common/pngwrap.c src/common/pngwrap.h $(CODEC) $(HEADERS)
+	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/nvdr_batch.c src/common/pngwrap.c $(CODEC) $(LDLIBS)
 
-nvdr_png: tools/nvdr_png.c src/common/pngwrap.c src/common/pngwrap.h src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
+build/nvdr_png: tools/nvdr_png.c src/common/pngwrap.c src/common/pngwrap.h src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
+	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/nvdr_png.c src/common/pngwrap.c src/album/nvda.c $(SEQ) $(LDLIBS)
 
-nvdrv_encode: tools/nvdrv_encode.c $(SEQ) $(SEQ_H)
+build/nvdrv_encode: tools/nvdrv_encode.c $(SEQ) $(SEQ_H)
+	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/nvdrv_encode.c $(SEQ) $(LDLIBS)
 
-nvdrv_decode: tools/nvdrv_decode.c $(SEQ) $(SEQ_H)
+build/nvdrv_decode: tools/nvdrv_decode.c $(SEQ) $(SEQ_H)
+	@mkdir -p build
 	$(CC) $(CFLAGS) -o $@ tools/nvdrv_decode.c $(SEQ) $(LDLIBS)
 
 # The codec as a library, for a program that calls it instead of running
@@ -51,21 +60,21 @@ nvdrv_decode: tools/nvdrv_decode.c $(SEQ) $(SEQ_H)
 # LIB_VERSION is the still container's version and the sequence format's.
 LIB_VERSION = 18.21
 LIB_SRC = $(SEQ) src/album/nvda.c src/common/pngwrap.c
-LIB_OBJ = $(LIB_SRC:src/%.c=build/%.o)
+LIB_OBJ = $(LIB_SRC:src/%.c=build/obj/%.o)
 LIB_H   = src/image/nvdr.h src/video/nvdrv.h src/album/nvda.h src/common/pngwrap.h src/common/extras.h
 
-build/%.o: src/%.c $(SEQ_H) src/album/nvda.h src/common/pngwrap.h
+build/obj/%.o: src/%.c $(SEQ_H) src/album/nvda.h src/common/pngwrap.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -fPIC -c -o $@ $<
 
-libnvdr.a: $(LIB_OBJ)
+build/libnvdr.a: $(LIB_OBJ)
 	$(AR) rcs $@ $^
 
 PREFIX ?= /usr/local
-install: all libnvdr.a
+install: all build/libnvdr.a
 	install -d $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(PREFIX)/lib/pkgconfig $(DESTDIR)$(PREFIX)/include/nvdr
 	install -m 755 $(TOOLS) $(DESTDIR)$(PREFIX)/bin
-	install -m 644 libnvdr.a $(DESTDIR)$(PREFIX)/lib
+	install -m 644 build/libnvdr.a $(DESTDIR)$(PREFIX)/lib
 	install -m 644 $(LIB_H) $(DESTDIR)$(PREFIX)/include/nvdr
 	printf 'prefix=%s\nlibdir=$${prefix}/lib\nincludedir=$${prefix}/include/nvdr\n\nName: nvdr\nDescription: NVDR still image and sequence codec\nVersion: %s\nLibs: -L$${libdir} -lnvdr\nLibs.private: -lm -lz %s\nCflags: -I$${includedir}\n' \
 	    '$(PREFIX)' '$(LIB_VERSION)' '$(OPENMP)' > $(DESTDIR)$(PREFIX)/lib/pkgconfig/nvdr.pc
@@ -74,57 +83,58 @@ install: all libnvdr.a
 # floor, checks the encoder is deterministic, and checks the C and JS
 # decoders agree byte for byte.
 check: $(TOOLS)
-	python3 scripts/verify.py
+	python3 tests/verify.py
 
 # Mutates real containers and decodes them under AddressSanitizer and
 # UndefinedBehaviorSanitizer. Any out-of-bounds access stops it with the
 # offending input left in fuzz_last_input.bin.
-fuzz_nvdr: scripts/fuzz.c src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
+build/fuzz_nvdr: tests/fuzz.c src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
+	@mkdir -p build
 	$(CC) -std=c11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
-	    $(INC) $(OPENMP) -o $@ scripts/fuzz.c src/album/nvda.c $(SEQ) $(LDLIBS)
+	    $(INC) $(OPENMP) -o $@ tests/fuzz.c src/album/nvda.c $(SEQ) $(LDLIBS)
 
-fuzz: fuzz_nvdr
+fuzz: build/fuzz_nvdr
 
 # The models a sequence starts from, from the encoder's NVDRV_DUMP runs
 # (it includes nvdr.c itself, for the models' layout).
-output/seqpriors: scripts/analysis/seqpriors.c $(CODEC) $(HEADERS)
-	mkdir -p output
-	$(CC) $(CFLAGS) $(INC) -o $@ scripts/analysis/seqpriors.c src/common/entropy.c src/common/grain.c src/common/restore.c src/common/extras.c $(LDLIBS)
+build/seqpriors: research/seqpriors.c $(CODEC) $(HEADERS)
+	mkdir -p build
+	$(CC) $(CFLAGS) $(INC) -o $@ research/seqpriors.c src/common/entropy.c src/common/grain.c src/common/restore.c src/common/extras.c $(LDLIBS)
 
-output/convert: scripts/analysis/convert.c $(CODEC) $(HEADERS)
-	mkdir -p output
-	$(CC) $(CFLAGS) -o $@ scripts/analysis/convert.c $(CODEC) $(LDLIBS)
+build/convert: research/convert.c $(CODEC) $(HEADERS)
+	mkdir -p build
+	$(CC) $(CFLAGS) -o $@ research/convert.c $(CODEC) $(LDLIBS)
 
 # NVDR against the browser's JPEG and WebP, and AVIF, JPEG XL and HEIC
 # when avifenc, cjxl and heif-enc are installed, at equal quality (see
-# scripts/bench_codecs.mjs); writes output/bench/.
-bench: nvdr_encode nvdr_decode output/convert
-	node scripts/bench_codecs.mjs
+# bench/bench_codecs.mjs); writes data/output/bench/.
+bench: build/nvdr_encode build/nvdr_decode build/convert
+	node bench/bench_codecs.mjs
 
 # The same on five large camera photos (2.5 to 21 MP), fetched and
-# developed from raw by scripts/fetch_photos.py (needs rawpy).
-bench-photos: nvdr_encode nvdr_decode output/convert
-	python3 scripts/fetch_photos.py
-	node scripts/bench_codecs.mjs samples/photos/*.png
+# developed from raw by bench/fetch_photos.py (needs rawpy).
+bench-photos: build/nvdr_encode build/nvdr_decode build/convert
+	python3 bench/fetch_photos.py
+	node bench/bench_codecs.mjs data/photos/*.png
 
 # The decoder for the browser, as WebAssembly: clang and wasm-ld only.
-wasm: public/nvdr.wasm
+wasm: web/public/nvdr.wasm
 
-public/nvdr.wasm: $(CODEC) $(HEADERS) src/video/mc.c src/video/mc.h wasm/api.c wasm/libc.c wasm/include/*.h wasm/build.sh
-	./wasm/build.sh
+web/public/nvdr.wasm: $(CODEC) $(HEADERS) src/video/mc.c src/video/mc.h web/wasm/api.c web/wasm/libc.c web/wasm/include/*.h web/wasm/build.sh
+	./web/wasm/build.sh
 
-# The example files public/galeria.html shows: one image, and an album
-# whose photos are a pan over one sample, interleaved with other samples.
-demo: nvdr_encode nvdr_album
-	mkdir -p public/demo output/demo_frames
-	$(CC) -std=c11 -O2 $(INC) -o output/frames scripts/analysis/frames.c $(CODEC) $(LDLIBS)
-	./output/frames samples/montanha_pessoas.jpg output/demo_frames pan 6
-	./nvdr_encode samples/montanha_pessoas.jpg public/demo/montanha.nvdr > /dev/null
-	./nvdr_album pack public/demo/galeria.nvda output/demo_frames/f000.ppm samples/OIP-1304511485.jpg \
-	    output/demo_frames/f001.ppm output/demo_frames/f002.ppm samples/OIP-4140498144.jpg \
-	    output/demo_frames/f003.ppm output/demo_frames/f004.ppm output/demo_frames/f005.ppm
+# The example files web/public/galeria.html shows: one image, and an album
+# whose photos are a pan over one test picture, interleaved with others.
+demo: build/nvdr_encode build/nvdr_album
+	mkdir -p web/public/demo data/output/demo_frames
+	$(CC) -std=c11 -O2 $(INC) -o build/frames research/frames.c $(CODEC) $(LDLIBS)
+	build/frames tests/images/iss_station_1920.jpg data/output/demo_frames pan 6
+	build/nvdr_encode tests/images/iss_station_1920.jpg web/public/demo/estacao.nvdr > /dev/null
+	build/nvdr_album pack web/public/demo/galeria.nvda data/output/demo_frames/f000.ppm tests/images/iss_aurora.jpg \
+	    data/output/demo_frames/f001.ppm data/output/demo_frames/f002.ppm tests/images/iss_soyuz.jpg \
+	    data/output/demo_frames/f003.ppm data/output/demo_frames/f004.ppm data/output/demo_frames/f005.ppm
 
 clean:
-	rm -f $(TOOLS) fuzz_nvdr libnvdr.a $(LIB_OBJ)
+	rm -rf build
 
 .PHONY: all check clean fuzz demo bench bench-photos install

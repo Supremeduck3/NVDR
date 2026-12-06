@@ -14,8 +14,8 @@
  * Most of the encoder runs on one core, so on a clip of several GOPs this
  * is close to that many times faster.
  *
- * The same stretches can be coded on other machines (worker.js, with
- * server.js sharing them out): --plan lists them, and --from/--to codes
+ * The same stretches can be coded on other machines (web/server/worker.js, with
+ * web/server/server.js sharing them out): --plan lists them, and --from/--to codes
  * one from a folder holding just the frames it reads, ending with a line
  * that says what to join and how to check the joins.
  *

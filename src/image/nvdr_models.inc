@@ -38,14 +38,14 @@ static void models_fill(NvdrProb* p, size_t count) {
  * even odds every slice pays again for the slow start: that was most of
  * what slices cost. From version 18 a slice starts from what pictures
  * in general teach instead: priors.h holds, per context, the probability
- * it ended at averaged over a set of photographs (scripts/analysis/
+ * it ended at averaged over a set of photographs (research/
  * priors.c), one table for progressive pictures and one for directional.
  * Each context takes its probability as if it had already seen a number
  * of symbols, which sets how fast it moves away (the shift in
  * nvdr_prob_update): it is a better guess than even odds and still only
  * a guess. Version 18 took them with a count of 12, an eighth of the way
  * per symbol at first; version 19 with 48, a sixteenth, which held out
- * over the photographs 0.1 to 0.3 points better (NOTEBOOK.md, "Priors,
+ * over the photographs 0.1 to 0.3 points better (doc/NOTEBOOK.md, "Priors,
  * pushed further"). A file with a fluid context starts from that
  * instead, as it always did.
  *
@@ -56,7 +56,7 @@ static void models_fill(NvdrProb* p, size_t count) {
 #define PRIOR_SEEN_V18 12
 #define PRIOR_SEEN 48
 _Static_assert(NVDR_PRIOR_COUNT == (sizeof(ColourModels) + 2 * sizeof(TextureModels)) / sizeof(NvdrProb),
-               "priors.h was made for other models: run scripts/analysis/priors.c again");
+               "priors.h was made for other models: run research/priors.c again");
 /* `p`: NVDR_PRIOR_COUNT probabilities in 256ths, each taken with a count
  * of `seen`. */
 static void models_prior_from(ColourModels* cm, TextureModels* tm, TextureModels* tm2, const uint8_t* p,

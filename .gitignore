@@ -1,22 +1,17 @@
-# Build artifacts
-nvdr_encode
-nvdrv_encode
-nvdrv_decode
-nvdr_decode
-nvdr_album
-nvdr_png
-nvdr_batch
-*.exe
-libnvdr.a
+# Everything built: the tools, the fuzzer, the library, objects (make)
 build/
+*.exe
 *.o
 *.out
 *.obj
 *.dll
 
-# Temporary outputs from the server
-output/
-public/demo/
+# Data that is not ours to publish or too large to keep: camera photos,
+# video frames, benchmark sets, server output (see data/README.md)
+data/*
+!data/README.md
+# The example files `make demo` writes
+web/public/demo/
 temp_*
 
 # Editors and caches
@@ -38,10 +33,4 @@ build_errors.txt
 docs/
 ANTIGRAVITY.md
 
-# Frame sequences are large and belong to whoever recorded them.
-samples/video/*/
-# Camera photos for make bench-photos, fetched by scripts/fetch_photos.py.
-samples/photos/
-fuzz_nvdr
 fuzz_last_input.bin
-bench-data/
