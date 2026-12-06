@@ -215,7 +215,12 @@ static void usage(const char* a0) {
         "                   modes of a leaf, ranked without RDOQ: about 3.5 times\n"
         "                   faster, ~1%% bigger\n"
         "  --grain M        off (default), auto or on, as nvdr_encode's\n"
-        "  --chroma M       auto (default), 420 or 444, as nvdr_encode's\n", a0);
+        "  --chroma M       auto (default), 420 or 444, as nvdr_encode's\n"
+        "  with --as png or both, the preview as nvdr_png makes it:\n"
+        "  --preview N      its longer side at most, in pixels (0 whole)\n"
+        "  --budget F       shrunk until it costs at most F times the NVDR file\n"
+        "                   (0 keeps --preview's size)\n"
+        "  --dither N       percent of the colour error diffused (0 none)\n", a0);
 }
 
 int main(int argc, char** argv) {
@@ -233,6 +238,7 @@ int main(int argc, char** argv) {
     cfg.fq_luma = cfg.fq_chroma = NVDR_FQ_DEFAULT;
     cfg.xyb = 1;
     cfg.directional = 1;
+    NvdrPngOptions po = nvdr_png_options();
     int first = 2;
     if (argc > 2 && argv[2][0] != '-') { out_root = argv[2]; first = 3; }
     for (int i = first; i < argc; i++) {
@@ -263,7 +269,10 @@ int main(int argc, char** argv) {
             else if (!strcmp(v, "444")) cfg.chroma420 = NVDR_CHROMA_444;
             else if (!strcmp(v, "auto")) cfg.chroma420 = NVDR_CHROMA_AUTO;
             else { fprintf(stderr, "--chroma takes auto, 420 or 444\n"); return 2; }
-        } else { fprintf(stderr, "unknown option '%s'\n", argv[i]); usage(argv[0]); return 2; }
+        } else if (!strcmp(argv[i], "--preview") && i + 1 < argc) po.side = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--budget") && i + 1 < argc) po.budget = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--dither") && i + 1 < argc) po.dither = atoi(argv[++i]);
+        else { fprintf(stderr, "unknown option '%s'\n", argv[i]); usage(argv[0]); return 2; }
     }
     if (!is_dir(root)) { fprintf(stderr, "'%s' is not a folder\n", root); return 1; }
     char* def_out = out_root ? NULL : join(root, "nvdr");
@@ -359,7 +368,6 @@ int main(int argc, char** argv) {
                         if (part) { memcpy(part, tmp, n); memcpy(part + n, ".part", 6); }
                         ok = part && nvdr_decode_mem(buf, len, -1, &dec, &h, &di) == 0;
                         if (ok) {
-                            NvdrPngOptions po = nvdr_png_options();
                             ok = nvdr_png_write(part, buf, len, &dec, &po, &r) == 0;
                             nvdr_image_free(&dec);
                             remove(pn);

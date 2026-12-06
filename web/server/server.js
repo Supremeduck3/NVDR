@@ -634,7 +634,10 @@ function handleBatch(req, res) {
         try { st = fs.statSync(dir); } catch { return refuse(400, `A pasta ${dir} não existe.`); }
         if (!st.isDirectory()) return refuse(400, `${dir} não é uma pasta.`);
         const exe = findExecutable(BIN_DIR, 'nvdr_batch');
-        if (!exe) return refuse(500, `nvdr_batch não encontrado em ${BIN_DIR}. Rode \`make\`.`);
+        if (!exe) {
+            return refuse(500, `nvdr_batch não encontrado em ${BIN_DIR}. Rode \`make\` na pasta do projeto, ` +
+                               'veja se o nvdr_batch compilou sem erro e reinicie o servidor.');
+        }
 
         const args = [dir];
         if (out) args.push(out);
@@ -643,9 +646,14 @@ function handleBatch(req, res) {
         if (req.headers['x-q']) args.push('--q', String(intHeader(req, 'x-q', 24, 1, 4095)));
         if (req.headers['x-mode'] === 'progressive') args.push('--progressive');
         else if (req.headers['x-fast'] === '1') args.push('--fast');
-        // A folder already takes one image per core: slices there are for lossy links only.
-        if (/^[1-9]\d{0,2}$/.test(req.headers['x-slices'] || '')) args.push('--slices', req.headers['x-slices']);
+        // As the image tab: automatic, none (the smaller file) or every N rows of tiles.
+        if (/^(auto|0|[1-9]\d{0,2})$/.test(req.headers['x-slices'] || '')) args.push('--slices', req.headers['x-slices']);
         if (['off', 'auto', 'on'].includes(req.headers['x-grain'])) args.push('--grain', req.headers['x-grain']);
+        // The PNG's preview, as /png makes it: a fixed size holds (no budget).
+        if (req.headers['x-preview']) {
+            args.push('--preview', String(intHeader(req, 'x-preview', 640, 0, 4096)), '--budget', '0');
+        }
+        if (req.headers['x-dither']) args.push('--dither', String(intHeader(req, 'x-dither', 75, 0, 100)));
 
         console.log(`Batch: ${exe} ${args.join(' ')}`);
         const child = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -656,6 +664,80 @@ function handleBatch(req, res) {
         child.on('close', (code) => res.end(code === 0 ? '' : `(nvdr_batch terminou com código ${code})\n`));
         // The page stopped it, or went away.
         res.on('close', () => { if (child.exitCode === null) child.kill(); });
+    });
+}
+
+/*
+ * The folder picker of the machine serving the page, for the folder mode's
+ * paths: a browser can let a page read a folder but never tell it where the
+ * folder is, so the server asks its own desktop. Answers { path } (empty
+ * when cancelled) or { error }. Loopback only, like /batch.
+ */
+function pickFolderCommand(title, start) {
+    if (process.platform === 'win32') {
+        // A top-most owner window, or the dialog opens behind the browser.
+        const ps = [
+            'Add-Type -AssemblyName System.Windows.Forms',
+            '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
+            '$f = New-Object System.Windows.Forms.FolderBrowserDialog',
+            '$f.Description = $env:NVDR_PICK_TITLE',
+            '$f.ShowNewFolderButton = $true',
+            'if ($env:NVDR_PICK_START -and (Test-Path -LiteralPath $env:NVDR_PICK_START)) { $f.SelectedPath = $env:NVDR_PICK_START }',
+            '$o = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }',
+            'if ($f.ShowDialog($o) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($f.SelectedPath) }',
+        ].join('; ');
+        return ['powershell.exe', ['-NoProfile', '-STA', '-NonInteractive', '-Command', ps]];
+    }
+    if (process.platform === 'darwin') {
+        const script = 'set p to "" \n' +
+            'try\n set p to POSIX path of (choose folder with prompt (system attribute "NVDR_PICK_TITLE"))\n' +
+            'end try\n return p';
+        return ['osascript', ['-e', script]];
+    }
+    for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+        if (dir && fs.existsSync(path.join(dir, 'zenity'))) {
+            return ['zenity', ['--file-selection', '--directory', `--title=${title}`,
+                               ...(start ? [`--filename=${start.replace(/\/?$/, '/')}`] : [])]];
+        }
+        if (dir && fs.existsSync(path.join(dir, 'kdialog'))) {
+            return ['kdialog', ['--getexistingdirectory', start || os.homedir(), '--title', title]];
+        }
+    }
+    return null;
+}
+
+function handlePickFolder(req, res) {
+    const answer = (code, obj) => {
+        if (!res.writableEnded) {
+            res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify(obj));
+        }
+    };
+    if (!LOOPBACK.has(req.socket.remoteAddress)) {
+        return answer(403, { error: 'Escolher uma pasta só funciona com a página aberta na própria máquina (localhost).' });
+    }
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 8192) req.destroy(); });
+    req.on('end', () => {
+        let job = {};
+        try { job = JSON.parse(body || '{}'); } catch { /* no title, no start */ }
+        const title = typeof job.title === 'string' && job.title ? job.title.slice(0, 200) : 'Escolha uma pasta';
+        let start = typeof job.start === 'string' ? job.start.trim().replace(/^~(?=$|[\/\\])/, os.homedir()) : '';
+        if (start) { try { if (!fs.statSync(start).isDirectory()) start = ''; } catch { start = ''; } }
+        const cmd = pickFolderCommand(title, start);
+        if (!cmd) {
+            return answer(501, { error: 'Nenhum seletor de pastas nesta máquina (instale o zenity ou o kdialog). Digite o caminho.' });
+        }
+        const env = { ...process.env, NVDR_PICK_TITLE: title, NVDR_PICK_START: start };
+        execFile(cmd[0], cmd[1], { env, timeout: 10 * 60 * 1000, windowsHide: true, encoding: 'utf8' },
+                 (err, stdout) => {
+            let picked = (stdout || '').trim();
+            // macOS ends a folder with '/'; a drive or the root keeps it.
+            if (/.[\/\\]$/.test(picked) && !/^[A-Za-z]:\\$/.test(picked)) picked = picked.slice(0, -1);
+            // zenity and kdialog say "cancelled" by exiting 1 with nothing printed.
+            if (err && !picked && err.code !== 1) return answer(500, { error: `O seletor de pastas falhou: ${err.message}` });
+            answer(200, { path: picked });
+        });
     });
 }
 
@@ -683,6 +765,11 @@ const server = http.createServer((req, res) => {
 
     if (req.url === '/batch') {
         handleBatch(req, res);
+        return;
+    }
+
+    if (req.url === '/pick-folder') {
+        handlePickFolder(req, res);
         return;
     }
 
