@@ -311,8 +311,11 @@ def report(args):
                 out.append(f'| {c} | {np.mean(ds):+.1f}% | {np.median(ds):+.1f}% | {sum(d < 0 for d in ds)}/{len(ds)} |')
         for metric, targets in TARGETS.items():
             out.append(f'\n**Bits per pixel to reach {metric} ' + ', '.join(f'{t:g}' for t in targets) +
-                       '** (geometric mean over the pictures every codec reaches it on)\n')
-            out.append('| codec | ' + ' | '.join(f'{t:g}' for t in targets) + ' |\n|---|' + '---|' * len(targets))
+                       '** (geometric mean over the pictures every codec reaches it on; their number in '
+                       'brackets, so columns over different pictures do not compare)\n')
+            ncommon = [sum(all(p in R[k] and log_rate_at(R[k][p], metric, t) is not None for k in R) for p in pics)
+                       for t in targets]
+            out.append('| codec | ' + ' | '.join(f'{t:g} ({n})' for t, n in zip(targets, ncommon)) + ' |\n|---|' + '---|' * len(targets))
             for c in R:
                 cells = []
                 for t in targets:
