@@ -98,6 +98,11 @@
   .bar.done > div { background: #3fb950; }
   .bar.failed > div { background: #f85149; }
   #batchLog { max-height: 220px; overflow: auto; margin-top: 12px; }
+  .opts button.pick {
+    background: transparent; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 3px 10px; font: inherit; cursor: pointer; margin-left: -10px;
+  }
+  .opts button.pick:disabled { opacity: .5; cursor: wait; }
   .player-bar { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; flex-wrap: wrap; }
   .player-bar button {
     background: var(--accent); color: #fff; border: 0; border-radius: 8px;
@@ -194,13 +199,16 @@
   <div class="panel">
     <h3 style="margin:0 0 4px;font-size:.95rem">Pasta inteira</h3>
     <p class="note" style="margin:0">
-      Codifica todas as imagens de uma pasta do computador que roda o servidor, com a qualidade,
-      o modo, a velocidade e o grão escolhidos acima, uma imagem por núcleo. Só funciona com a página
+      Codifica todas as imagens de uma pasta do computador que roda o servidor, com as opções
+      escolhidas acima (qualidade, modo, fatias, velocidade, grão e, para PNG, a prévia e o pontilhado),
+      uma imagem por núcleo. Só funciona com a página
       aberta na própria máquina (localhost). Imagens já feitas são puladas: dá para parar e continuar depois.
     </p>
     <div class="opts">
       <label>Pasta <input type="text" id="batchDir" placeholder="/home/voce/Fotos ou ~/Fotos"></label>
+      <button type="button" class="pick" data-for="batchDir" title="Abrir o gerenciador de arquivos">Escolher…</button>
       <label>Salvar em <input type="text" id="batchOut" placeholder="(padrão: dentro dela, em nvdr/)"></label>
+      <button type="button" class="pick" data-for="batchOut" title="Abrir o gerenciador de arquivos">Escolher…</button>
     </div>
     <div class="opts">
       <label><input type="checkbox" id="batchDeep"> Incluir subpastas</label>
@@ -538,7 +546,8 @@ batchGo.onclick = async () => {
                        'x-mode': document.getElementById('imode').value,
                        'x-fast': document.getElementById('ifast').value,
                        'x-slices': document.getElementById('islices').value,
-                       'x-grain': document.getElementById('grain').value },
+                       'x-grain': document.getElementById('grain').value,
+                       ...batchPngHeaders() },
             body: JSON.stringify({ dir, out: document.getElementById('batchOut').value,
                                    recursive: document.getElementById('batchDeep').checked,
                                    as: document.getElementById('batchAs').value })
@@ -577,6 +586,38 @@ batchGo.onclick = async () => {
     batchGo.disabled = false; batchStop.disabled = true;
 };
 batchStop.onclick = () => { if (batchRun) batchRun.abort(); };
+
+/* The PNG options, as /png takes them: a preview size only when fixed. */
+function batchPngHeaders() {
+    const { preview, dither } = pngOptions();
+    const h = { 'x-dither': String(dither) };
+    if (preview !== 'auto') h['x-preview'] = String(preview);
+    return h;
+}
+
+/* "Escolher…": the serving machine's own folder dialog (server.js
+ * /pick-folder), since a browser never tells a page where a folder is. */
+for (const btn of document.querySelectorAll('button.pick')) {
+    btn.onclick = async () => {
+        const input = document.getElementById(btn.dataset.for);
+        btn.disabled = true;
+        batchHud.textContent = 'escolha a pasta na janela que abriu…';
+        try {
+            const res = await fetch('/pick-folder', {
+                method: 'POST',
+                body: JSON.stringify({ title: btn.dataset.for === 'batchOut' ? 'Onde salvar' : 'Pasta com as imagens',
+                                       start: input.value.trim() || document.getElementById('batchDir').value.trim() })
+            });
+            const r = await res.json().catch(() => ({ error: `o servidor respondeu ${res.status}` }));
+            if (r.error) batchHud.textContent = r.error;
+            else { if (r.path) input.value = r.path; batchHud.textContent = ''; }
+        } catch {
+            batchHud.textContent = 'Sem servidor: digite o caminho.';
+        } finally {
+            btn.disabled = false;
+        }
+    };
+}
 
 // The PNG options appear on both tabs: a change to one copy is a change
 // to all.
