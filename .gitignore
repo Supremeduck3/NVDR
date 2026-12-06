@@ -44,3 +44,4 @@ samples/video/*/
 samples/photos/
 fuzz_nvdr
 fuzz_last_input.bin
+bench-data/
