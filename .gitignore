@@ -34,3 +34,18 @@ docs/
 ANTIGRAVITY.md
 
 fuzz_last_input.bin
+
+# What the layout before build/ and data/ left in a working copy
+/nvdr_encode
+/nvdr_decode
+/nvdrv_encode
+/nvdrv_decode
+/nvdr_album
+/nvdr_png
+/nvdr_batch
+/fuzz_nvdr
+/bench-data/
+/bench-results/
+/output/
+/samples/
+/scripts/
