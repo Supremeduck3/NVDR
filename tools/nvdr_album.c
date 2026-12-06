@@ -1,6 +1,7 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * nvdr_album — many still images in one .nvda file, each coded with what
- * the codec learned on the ones before it (see src/nvda.h).
+ * the codec learned on the ones before it (see src/album/nvda.h).
  *
  *   nvdr_album pack   <out.nvda> <images...> [--q N] [--band N] [--window N] [--distance D] [--fluid] [--no-predict] [--reorder]
  *   nvdr_album unpack <in.nvda> <out-dir>    [--compare <dir>] [--only N]
@@ -57,6 +58,11 @@ static void safe_stem(const char* name, char* out, size_t cap) {
 static int pack(int argc, char** argv) {
     NvdrConfig cfg = nvdr_default_config();
     cfg.palette = 1;   /* a drawing among the photos is coded as one (container 20) */
+    cfg.lossless = NVDR_LOSSLESS_AUTO;   /* or exactly (container 21) */
+    cfg.aq = NVDR_AQ_DEFAULT;   /* tuned for the eye (doc/NOTEBOOK.md, "Perceptual quality") */
+    cfg.hf_weight = NVDR_HF_DEFAULT;
+    cfg.fq_luma = cfg.fq_chroma = NVDR_FQ_DEFAULT;
+    cfg.xyb = 1;
     NvdaOptions opt = nvda_default_options();
     const char* out = argv[2];
     int reorder = 0;

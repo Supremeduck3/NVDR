@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* SPDX-License-Identifier: Apache-2.0 */
 // nvdr_send — an NVDR file over UDP, as packets that survive losing some.
 //
 //   node tools/nvdr_send.mjs <file.nvdr> <host> [port] [options]
@@ -12,11 +13,11 @@
 //   --burst L        in runs of mean length L (default 1)
 //
 // The receiver is tools/nvdr_recv.mjs. The packets and their parity are
-// public/nvdr-fec.js's; encode the file with --slices so that a hole the
+// web/public/nvdr-fec.js's; encode the file with --slices so that a hole the
 // parity cannot fill costs one slice and not the rest of a layer.
 import dgram from 'node:dgram';
 import { readFileSync } from 'node:fs';
-import { packetize } from '../public/nvdr-fec.js';
+import { packetize } from '../web/public/nvdr-fec.js';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
@@ -33,7 +34,7 @@ const mtu = +opt('--mtu', 1200), kbps = +opt('--kbps', 512);
 const id = opt('--id') !== undefined ? +opt('--id') & 0xffff : Math.floor(Math.random() * 65536);
 const packets = packetize(file, { mtu, protect: opt('--protect', '0.5,0.25,0.1').split(',').map(Number), id });
 
-// Gilbert-Elliott, as scripts/analysis/badnet.mjs draws its losses.
+// Gilbert-Elliott, as research/badnet.mjs draws its losses.
 const loss = +opt('--drop', 0), burst = Math.max(1, +opt('--burst', 1));
 const pBG = 1 / burst, pGB = loss * pBG / Math.max(1e-9, 1 - loss);
 let bad = false;

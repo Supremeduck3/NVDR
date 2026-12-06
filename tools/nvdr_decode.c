@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * nvdr_decode — render a v10 container as far as its bytes reach.
  *

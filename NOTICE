@@ -1,0 +1,16 @@
+NVDR
+Copyright 2025-2026 The NVDR Authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party software:
+
+  third_party/stb_image.h
+    stb_image v2.30 by Sean Barrett, http://nothings.org/stb
+    Public domain (or MIT, at your choice), as stated in the file.
+
+Public domain, not covered by the licence above:
+
+  tests/images/*.jpg
+    Reduced from photographs taken aboard the International Space
+    Station (NASA, iss030e122639 and iss042e297200); see its README.

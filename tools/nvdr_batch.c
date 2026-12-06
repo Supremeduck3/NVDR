@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * nvdr_batch — every image in a folder, coded.
  *
@@ -18,7 +19,7 @@
  *
  *   [3/120] viagem/praia.jpg  3.1 MB -> 214.0 KB (6.8%)  4.2 s
  *
- * and the page's batch mode (server.js, /batch) reads these lines.
+ * and the page's batch mode (web/server/server.js, /batch) reads these lines.
  */
 #include "nvdr.h"
 #include "extras.h"
@@ -207,7 +208,8 @@ static void usage(const char* a0) {
         "  --force          code images whose output is already newer than them\n"
         "  --progressive    the layered mode instead of the directional one\n"
         "  --slices N       a restart point every N rows of tiles, for links that\n"
-        "                   lose packets (0 none, the default; auto by height)\n"
+        "                   lose packets and for the cores (auto by height, the\n"
+        "                   default; 0 none)\n"
         "  --q N            quantiser step (default 24; smaller is better and larger)\n"
         "  --fast           try the other transform types only on the two cheapest\n"
         "                   modes of a leaf, ranked without RDOQ: about 3.5 times\n"
@@ -223,7 +225,13 @@ int main(int argc, char** argv) {
     int deep = 0, force = 0, jobs = 0, as_nvdr = 1, as_png = 0;
     NvdrConfig cfg = nvdr_default_config();
     cfg.priors = 1;
+    cfg.slices = NVDR_SLICES_AUTO;
     cfg.palette = 1;
+    cfg.lossless = NVDR_LOSSLESS_AUTO;
+    cfg.aq = NVDR_AQ_DEFAULT;   /* tuned for the eye (doc/NOTEBOOK.md, "Perceptual quality") */
+    cfg.hf_weight = NVDR_HF_DEFAULT;
+    cfg.fq_luma = cfg.fq_chroma = NVDR_FQ_DEFAULT;
+    cfg.xyb = 1;
     cfg.directional = 1;
     int first = 2;
     if (argc > 2 && argv[2][0] != '-') { out_root = argv[2]; first = 3; }

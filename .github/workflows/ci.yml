@@ -18,28 +18,29 @@ jobs:
         with:
           node-version: 22
       - name: Tools
-        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev clang lld
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev clang lld ffmpeg
       - name: Build
         run: make -j"$(nproc)"
       - name: WebAssembly decoder
         run: make wasm
       - name: Regression gate
-        run: python3 scripts/verify.py
+        run: python3 tests/verify.py
       - name: Slices and holes, C against WebAssembly
         run: |
-          ./nvdr_encode samples/OIP-4140498144.jpg /tmp/prog.nvdr --slices 2 --quiet
-          ./nvdr_encode samples/OIP-4140498144.jpg /tmp/dir.nvdr --directional --fast --slices auto --quiet
-          node scripts/crosscheck.mjs /tmp/prog.nvdr
-          node scripts/crosscheck.mjs /tmp/dir.nvdr
+          build/nvdr_encode tests/images/iss_station.jpg /tmp/prog.nvdr --slices 2 --quiet
+          build/nvdr_encode tests/images/iss_station.jpg /tmp/dir.nvdr --directional --fast --slices auto --quiet
+          node tests/crosscheck.mjs /tmp/prog.nvdr
+          node tests/crosscheck.mjs /tmp/dir.nvdr
       - name: Sequences and albums, C against WebAssembly
         run: |
-          ./nvdrv_encode samples/video/bench/clean /tmp/a.nvdrv --limit 16 --jobs 2
-          ./nvdrv_encode samples/video/bench/multi /tmp/b.nvdrv --limit 16 --gop 8 --bframes 0 --block 8
-          node scripts/crosscheck_seq.mjs /tmp/a.nvdrv
-          node scripts/crosscheck_seq.mjs /tmp/b.nvdrv
-          ./nvdr_album pack /tmp/c.nvda samples/OIP-1304511485.jpg samples/OIP-3451121336.jpg samples/OIP-3786546191.jpg
-          node scripts/crosscheck_album.mjs /tmp/c.nvda
+          node research/mkclips.mjs data/video/bench 16
+          build/nvdrv_encode data/video/bench/clean /tmp/a.nvdrv --limit 16 --jobs 2
+          build/nvdrv_encode data/video/bench/multi /tmp/b.nvdrv --limit 16 --gop 8 --bframes 0 --block 8
+          node tests/crosscheck_seq.mjs /tmp/a.nvdrv
+          node tests/crosscheck_seq.mjs /tmp/b.nvdrv
+          build/nvdr_album pack /tmp/c.nvda tests/images/iss_aurora.jpg tests/images/iss_clouds.jpg tests/images/iss_station.jpg
+          node tests/crosscheck_album.mjs /tmp/c.nvda
       - name: Fuzz, briefly
         run: |
           make fuzz
-          ./fuzz_nvdr samples/OIP-4140498144.jpg --iters 3000
+          build/fuzz_nvdr tests/images/iss_station.jpg --iters 3000
