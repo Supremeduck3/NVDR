@@ -2904,8 +2904,9 @@ not a help. Where the quadtree can still earn its place is as the
 partition the transform runs on: large blocks where the image is smooth,
 small ones where it is busy, each leaf carrying its colour plus the
 coefficients of its own texture. A flat fill is then just a leaf with
-no AC coefficients. `comparacao_macarrao.png` shows the images side by
-side.
+no AC coefficients. (A picture comparing the images side by side was
+here; it was made from test photographs of unknown rights and has been
+removed from the repository and its history.)
 
 ### The quadtree as the transform's partition
 
@@ -2942,8 +2943,8 @@ has large smooth areas and least on dense texture. Two controls:
 
 lambda barely matters (0.06 to 0.3 times Q^2 moves nothing past 0.05 dB).
 A 32 px maximum beats 16 by up to 0.5 dB. Chroma at the luma step
-(`--chroma-q 1`) beats 1.5 slightly. `images/quadtree_dct.png` shows both images
-at equal size. At about a sixth of the bytes, the quadtree DCT matches
+(`--chroma-q 1`) beats 1.5 slightly. Both images at equal size were in
+a picture since removed with the photographs it was made from. At about a sixth of the bytes, the quadtree DCT matches
 today's PSNR. The artefacts it shows there are blocking in the largest
 leaves, which a deblocking filter is for, not the staircase of flat
 tiles.
