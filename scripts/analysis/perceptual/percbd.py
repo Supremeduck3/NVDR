@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 # Perceptual BD-rate of NVDR (NOTEBOOK.md, "Perceptual quality").
 #
 #   python3 percbd.py run <out.json> <bin_dir> [--qs 10,14,20,28,40,56] [--images a,b] [-- encoder args]

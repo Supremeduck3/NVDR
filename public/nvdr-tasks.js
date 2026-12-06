@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * The decoding work a page hands off: what nvdr-worker.js runs off the
  * main thread, and what nvdr-decoder.js runs in place when a module

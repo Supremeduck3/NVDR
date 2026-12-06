@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Coding a frame as a residual against the previous one, measured end to
  * end with the codec exactly as it stands.

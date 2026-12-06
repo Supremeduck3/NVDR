@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Film grain synthesis: internal to the codec (nvdr.c), mirrored by the
  * grain functions in public/nvdr.js. See grain.c.

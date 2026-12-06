@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 // node scripts/analysis/stillref.mjs <av1|hevc> <out.json> [--images a.jpg,b.jpg] [--crfs 14,22,30,38,46] [--444]
 //
 // The reference encoders on still pictures, in the JSON stillbd.mjs

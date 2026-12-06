@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Flicker: how much the decoded video changes where the source did not.
  *

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 // node scripts/analysis/seqbd.mjs <clipdir> <out.json> [--bin DIR] [--frames N] [--qs 14,20,28,40] [-- encoder args...]
 // node scripts/analysis/seqbd.mjs --compare <base.json> <test.json>
 //

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * NVDR against what a site would serve instead, at equal quality: the
  * browser's own JPEG and WebP encoders (Chromium's canvas.toBlob), and the

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * A sequence frame's motion-compensated prediction, made block by block
  * from the reference frames themselves (mc.c): what the decoders do,

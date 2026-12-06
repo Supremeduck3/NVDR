@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * The browser's sequence decoder (nvdrv.js) is the C one compiled to
  * WebAssembly, and has to show what nvdrv_decode shows, byte for byte:

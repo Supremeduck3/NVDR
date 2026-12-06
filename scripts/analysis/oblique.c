@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * The ceiling for cutting a rectangle along a line instead of into four.
  *

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * priors — the models a slice starts from (src/priors.h).
  *

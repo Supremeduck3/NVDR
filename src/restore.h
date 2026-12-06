@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * In-loop restoration: internal to the codec (nvdr.c), mirrored by the
  * restoration functions in public/nvdr.js. See restore.c.

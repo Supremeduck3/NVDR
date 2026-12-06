@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * An NVDR file dressed as a PNG (pngwrap.h; tools/nvdr_png.c and
  * tools/nvdr_batch.c write them).

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 import_frames.py — take a zip (or a folder, or a URL) of frames and lay it
 out the way nvdrv_encode expects.

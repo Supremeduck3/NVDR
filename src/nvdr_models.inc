@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* Part of nvdr.c, which includes it:
  * the adaptive models, the priors, and how every symbol is coded. */
 

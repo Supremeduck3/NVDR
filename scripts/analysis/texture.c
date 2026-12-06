@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * A texture layer over the rectangles, measured before it is built.
  *

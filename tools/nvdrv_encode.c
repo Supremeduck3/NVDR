@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * nvdrv_encode — build a sequence container from a directory of frames,
  * and report what each frame cost and how it was coded.

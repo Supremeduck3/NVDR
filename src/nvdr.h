@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * NVDR — still images, format v10: the quadtree as the partition of a
  * transform.

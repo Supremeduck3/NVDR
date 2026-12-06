@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 // node scripts/analysis/stillbd.mjs <out.json> [--bin DIR] [--qs 12,16,20,28,40] [--images a.jpg,b.jpg] [-- encoder args...]
 // node scripts/analysis/stillbd.mjs --compare <base.json> <test.json>
 //

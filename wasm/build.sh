@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 # Builds public/nvdr.wasm, the C decoder for the browser, with clang and
 # wasm-ld alone (no Emscripten, no wasi-libc): see wasm/libc.c.
 set -e

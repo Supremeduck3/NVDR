@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 import ctypes, numpy as np
 _L = ctypes.CDLL('libjxl.so.0.7')
 class Fmt(ctypes.Structure):

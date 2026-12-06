@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * <nvdr-img>: NVDR images on any page, the way <img> shows a JPEG.
  *

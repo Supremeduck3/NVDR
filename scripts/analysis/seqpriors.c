@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * seqpriors — the models a sequence starts from (PRIORS in src/nvdrv.c),
  * as src/seqpriors.h.

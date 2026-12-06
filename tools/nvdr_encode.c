@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * nvdr_encode — build a v10 container and report what each layer costs
  * and buys.

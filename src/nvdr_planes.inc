@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* Part of nvdr.c, which includes it:
  * the canvas, prediction (flat and directional), concealment, texture. */
 

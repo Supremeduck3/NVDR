@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """BD-rate of one set of rdcurve outputs against another.
 
     bdrate.py <ref_dir> <test_dir>

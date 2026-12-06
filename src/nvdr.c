@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * NVDR still images, format v10. See nvdr.h for the design; NOTEBOOK.md
  * for the measurements behind it.

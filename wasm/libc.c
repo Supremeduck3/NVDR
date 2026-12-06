@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * The little C library the NVDR decoder needs in the browser: memory and
  * nothing else. No wasi-libc, no Emscripten: clang and wasm-ld build it.

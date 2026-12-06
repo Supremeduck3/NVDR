@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #ifndef NVDR_WASM_MATH_H
 #define NVDR_WASM_MATH_H
 /* WebAssembly has these as instructions. */

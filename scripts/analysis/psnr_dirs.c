@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Mean PSNR between two folders of frames, paired in name order.
  *

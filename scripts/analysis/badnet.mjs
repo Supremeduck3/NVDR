@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 // node scripts/analysis/badnet.mjs <image> [--q 24] [--scenario name,...] [--kbps N --rtt MS --loss P --burst L]
 //                                  [--runs 50] [--seed S] [--json out.json] [--svg out.svg]
 //                                  [--formats jpeg-prog,avif,...] [--slices 2] [--protect 0.5,0.25,0.1]

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * A module worker that decodes off the page's thread (see nvdr-tasks.js
  * for the work and nvdr-decoder.js for the side that talks to it).

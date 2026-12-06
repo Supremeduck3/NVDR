@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * An NVDR file dressed as a PNG: an ordinary PNG whose picture is a
  * preview, carrying the file untouched in its private `nvDr` chunk. See

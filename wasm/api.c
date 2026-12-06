@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * The decoder's face to JavaScript (public/nvdr-wasm.js). One input
  * buffer, decoded as many times as the page wants views of it:

@@ -146,3 +146,12 @@ and overlapped motion compensation of AV1, VVC's adaptive loop filter,
 LZMA's range coder, Reed-Solomon erasure codes as Rizzo applied them to
 packets with Cauchy matrices (Blömer et al.), and Priority Encoding
 Transmission (Albanese et al.). `vendor/stb_image.h` is Sean Barrett's.
+
+## Licence
+
+Apache License 2.0 (`LICENSE`): free for any use, commercial included,
+with a patent licence from every contributor for what they contributed.
+`NOTICE` lists the third-party code and what the licence does not cover
+(the pictures in `samples/`). The licence covers this code; it says
+nothing about patents others may hold on the techniques above, which a
+product would need checked.

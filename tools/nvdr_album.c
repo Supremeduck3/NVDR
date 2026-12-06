@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * nvdr_album — many still images in one .nvda file, each coded with what
  * the codec learned on the ones before it (see src/nvda.h).

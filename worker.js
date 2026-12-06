@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * worker.js — codes stretches of a video for another machine's server.js.
  *

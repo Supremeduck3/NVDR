@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * convert <in> <out.png|out.ppm> [x0 y0]: an image read the way the
  * encoder reads it (stb_image), written losslessly, optionally without

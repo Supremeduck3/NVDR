@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* SPDX-License-Identifier: Apache-2.0 */
 // nvdr_recv — the other end of tools/nvdr_send.mjs.
 //
 //   node tools/nvdr_recv.mjs <out-prefix> [port] [options]

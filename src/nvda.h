@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * NVDA — an album: many still images in one file, where a photo that
  * repeats an earlier one is coded as what changed.

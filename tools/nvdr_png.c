@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * nvdr_png — an NVDR file dressed as a PNG, and back.
  *

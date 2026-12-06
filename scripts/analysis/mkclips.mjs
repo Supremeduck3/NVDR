@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 // node scripts/analysis/mkclips.mjs <outdir> [frames] [long]
 //
 // The three test sequences the sequence measurements use, rebuilt from a

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * nvdrv_decode — play a sequence back to files, and measure it.
  *

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * NVDR entropy layer — adaptive binary arithmetic coding with a context
  * model derived from the geometry.

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 # python3 refcodecs.py <webp|jxl|av1> <out.json> [--images a,b]
 # The same scores as percbd.py for WebP (libwebp, method 6), JPEG XL
 # (libjxl, effort 7) and AV1 (libaom still picture, cpu-used 3, 4:2:0),

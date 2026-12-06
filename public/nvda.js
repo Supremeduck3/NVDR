@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * NVDA albums in the browser. Mirrors src/nvda.c: an index up front, and
  * every photo either coded on its own or predicted from an earlier photo

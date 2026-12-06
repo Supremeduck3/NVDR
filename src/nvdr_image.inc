@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* Part of nvdr.c, which includes it:
  * image files in and out: stb_image, EXIF orientation, PPM and PNG. */
 

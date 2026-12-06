@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * NVDR in the browser: everything about a container short of decoding
  * its pixels, which is the C decoder's job, compiled to WebAssembly

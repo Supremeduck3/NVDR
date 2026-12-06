@@ -1,0 +1,17 @@
+NVDR
+Copyright 2025-2026 The NVDR Authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party software:
+
+  vendor/stb_image.h
+    stb_image v2.30 by Sean Barrett, http://nothings.org/stb
+    Public domain (or MIT, at your choice), as stated in the file.
+
+Not covered by the licence above:
+
+  samples/*.jpg
+    Test pictures of unknown origin and rights, kept only for local
+    regression tests. They are not part of the licensed work and must
+    not be redistributed with it.

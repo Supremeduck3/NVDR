@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * nvdr-fec.js — an NVDR file as datagrams that survive losing some.
  *

@@ -328,8 +328,9 @@ compostas, mais referências e a distribuição de qualidade entre quadros.
    e um índice por pixel, sem perda. Num gráfico, 427 bytes contra 862
    com perda do modo direcional e 865 do PNG; numa captura de tela,
    18,8 KB contra 29,3 KB (40 dB) e 21,8 KB do PNG.
-4. **Base de testes maior** (fotos e vídeos reais) e **licença**:
-   adiados.
+4. **Licença — feita:** Apache-2.0 (`LICENSE`, `NOTICE`, uma linha
+   SPDX em cada fonte). As imagens de `samples/` ficam de fora: origem
+   e direitos desconhecidos. **Base de testes maior:** em andamento.
 
 ---
 

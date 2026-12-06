@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* nvdr.c, part: the palette container (version 20). */
 
 /*

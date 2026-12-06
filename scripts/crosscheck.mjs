@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * The C decoder as the tools run it and as the browser runs it, compiled
  * to WebAssembly (wasm/), have to agree on every byte: the same source

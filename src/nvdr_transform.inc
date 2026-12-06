@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* Part of nvdr.c, which includes it:
  * constants, the integer transforms and their tables, the colour conversion. */
 

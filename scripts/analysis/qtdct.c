@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * The quadtree as the transform's partition, measured before it is built.
  *

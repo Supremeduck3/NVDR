@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * How much of a predicted frame is spent re-coding the codec's own error?
  *

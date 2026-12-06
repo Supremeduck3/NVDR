@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * What sub-pixel motion is worth to a predicted frame, measured before it
  * is built.

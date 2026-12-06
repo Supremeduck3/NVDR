@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * What the video benchmarks share: frames in and scored, NVDRV's own
  * curve, I420 both ways, and the Bjontegaard delta rate.

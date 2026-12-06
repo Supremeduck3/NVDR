@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Per-frame sizes and keyframe flags straight out of a WebM, no ffprobe.
 
 Matroska is EBML: every element is an ID and a size, both variable-length

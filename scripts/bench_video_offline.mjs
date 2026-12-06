@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * NVDR's sequences against the best encoders there are, run offline at
  * their slow settings: libaom's AV1, x265's HEVC, x264's H.264 and

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Decoding off the page's thread. A 13.5 Mpx photo takes seconds to
  * decode in JS, and on the main thread that is seconds of a page that

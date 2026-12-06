@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * NVDR entropy layer. See entropy.h for what the contexts are and why.
  *

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #ifndef NVDR_WASM_STDIO_H
 #define NVDR_WASM_STDIO_H
 /* No files in the browser: only for the encoders' diagnostics and output,

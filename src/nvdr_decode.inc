@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* Part of nvdr.c, which includes it:
  * the decoder: layer 0, the texture layers, deblocking, the picture out. */
 

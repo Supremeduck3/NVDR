@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Large camera photographs for the benchmark (make bench-photos), fetched
 rather than committed: they are 20-36 MB each as PNG.

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * What rides after a container's layers: a picture's transparency and
  * its colour profile.

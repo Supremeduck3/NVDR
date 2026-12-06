@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * fuzz — hand the decoders containers that lie, and see what breaks.
  *

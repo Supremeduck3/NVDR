@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * NVDR's sequences against the video codecs a browser has: VP8, VP9 and
  * AV1 through WebCodecs, on the same frames, at equal PSNR.

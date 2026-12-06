@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * node scripts/analysis/addnoise.mjs <in.ppm> <out.ppm> [strength] [seed]
  *

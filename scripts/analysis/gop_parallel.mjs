@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 // node scripts/analysis/gop_parallel.mjs <frames-dir> [--jobs N] [--chunk 48] [--limit N] [-- encoder args]
 //
 // What coding a video's GOPs side by side would buy, measured before the

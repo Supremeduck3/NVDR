@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* The C library the decoder needs, for wasm/libc.c (NVDR_WASM builds). */
 #ifndef NVDR_WASM_STDLIB_H
 #define NVDR_WASM_STDLIB_H

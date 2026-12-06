@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * C against JS on an album: every image, whole and with the file cut at
  * several points. The fluid context makes each image depend on the models

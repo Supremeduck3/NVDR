@@ -3,7 +3,7 @@
   "version": "0.18.0",
   "description": "NVDR still image and sequence codec: the browser decoders (JavaScript and WebAssembly), the <nvdr-img> element, and the demo server",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": "./public/nvdr.js",
     "./sequence": "./public/nvdrv.js",

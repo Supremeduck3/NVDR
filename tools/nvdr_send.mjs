@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* SPDX-License-Identifier: Apache-2.0 */
 // nvdr_send — an NVDR file over UDP, as packets that survive losing some.
 //
 //   node tools/nvdr_send.mjs <file.nvdr> <host> [port] [options]

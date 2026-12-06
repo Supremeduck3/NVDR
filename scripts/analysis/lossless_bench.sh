@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
 # scripts/analysis/lossless_bench.sh <image.ppm|png>...
 #
 # NVDR's exact coding (--lossless: the lossless container 21, or the

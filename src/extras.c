@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * What rides after a container's layers (extras.h): the chunks, the alpha
  * plane coded as a picture of its own, the colour profile carried as it

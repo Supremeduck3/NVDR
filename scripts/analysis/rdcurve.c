@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * One image's rate-distortion curve for the still codec: encode at each
  * step given, decode back, print bytes, PSNR-Y (BT.601 luma of both

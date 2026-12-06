@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * NVDR files dressed as PNGs, as tools/nvdr_png.c makes them: an ordinary
  * PNG whose picture is a preview any viewer shows, and whose private

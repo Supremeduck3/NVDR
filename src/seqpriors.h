@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* The models a sequence's frames and motion fields start from (PRIORS in
  * nvdrv.c): written by scripts/analysis/seqpriors.c. In 256ths. */
 #define NVDRV_CLASS_PRIOR_COUNT 2105

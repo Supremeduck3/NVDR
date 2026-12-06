@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * The C decoder, compiled to WebAssembly (wasm/, `make wasm`), behind the
  * decoder behind nvdr.js's decode(), and the only one: it is the code the

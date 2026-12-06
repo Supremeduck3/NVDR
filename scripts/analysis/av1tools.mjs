@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 // node scripts/analysis/av1tools.mjs <frames-dir> [--crfs 36,42,48,54] [--only name,name]
 //
 // What each of AV1's tools is worth on a clip: libaom as

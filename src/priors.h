@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /* The models a slice starts from: see scripts/analysis/priors.c, which
  * wrote this. [0] progressive, [1] directional; the probability of a 0,
  * in 256ths, in the order of ColourModels, the low band's TextureModels
