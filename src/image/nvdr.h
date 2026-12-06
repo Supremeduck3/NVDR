@@ -389,7 +389,7 @@ void nvdr_context_reset(NvdrContext* ctx);
 void nvdr_context_prior(NvdrContext* ctx, int directional, int seen);
 /* The same from a table of nvdr_context_prior_count() probabilities in
  * 256ths, in the order the models are laid out (a sequence's, see
- * src/seqpriors.h). */
+ * src/video/seqpriors.h). */
 void nvdr_context_prior_table(NvdrContext* ctx, const uint8_t* table, int seen);
 size_t nvdr_context_prior_count(void);
 /* Bytes a context takes, for a caller that keeps its own storage (a

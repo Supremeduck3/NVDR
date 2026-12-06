@@ -207,7 +207,7 @@ sequenceDiagram
     participant SV as server.js
     participant X as GStreamer ou ffmpeg
     participant CL as cluster.js<br/>(outras máquinas)
-    participant E as nvdrv_encode<br/>src/nvdrv.c
+    participant E as nvdrv_encode<br/>src/video/nvdrv.c
 
     U->>P: solta um vídeo
     P->>SV: POST /video (x-q, x-seconds, x-bframes...)
@@ -278,7 +278,7 @@ sequenceDiagram
 
 ## 7. Dentro de um quadro de vídeo
 
-O que `decode_one()` faz com cada quadro, em C (`src/nvdrv.c`). Um
+O que `decode_one()` faz com cada quadro, em C (`src/video/nvdrv.c`). Um
 quadro P ou B é previsto das referências pelo campo de movimento, e o
 que a previsão errou vem num contêiner de imagem comum, o resíduo.
 
@@ -351,7 +351,7 @@ sequenceDiagram
 
 ## 9. Treinar os modelos iniciais do vídeo
 
-As tabelas de `src/seqpriors.h` saem de codificações de treino. Trocar
+As tabelas de `src/video/seqpriors.h` saem de codificações de treino. Trocar
 uma tabela muda o formato: só se faz junto com um número de formato novo.
 
 ```mermaid
@@ -361,14 +361,14 @@ sequenceDiagram
     participant E as nvdrv_encode<br/>com NVDRV_DUMP
     participant D as despejo .bin
     participant T as output/seqpriors<br/>scripts/analysis/seqpriors.c
-    participant H as src/seqpriors.h
+    participant H as src/video/seqpriors.h
 
     loop cada clipe, cada q
         U->>E: NVDRV_DUMP=x.bin nvdrv_encode clipe/ --q 24 --jobs 1
         Note over E: grava o formato 21, que parte de<br/>probabilidades iguais, para a tabela<br/>aprender com os clipes e não consigo mesma
         E->>D: modelos de cada classe ao fim de cada GOP,<br/>modelos de cada campo de movimento
     end
-    U->>T: seqpriors src/seqpriors.h *.bin
+    U->>T: seqpriors src/video/seqpriors.h *.bin
     T->>D: lê os despejos
     T->>T: média de cada probabilidade<br/>sobre as vezes em que foi usada
     T->>H: tabelas por classe e do campo

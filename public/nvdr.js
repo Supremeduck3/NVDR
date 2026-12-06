@@ -8,22 +8,22 @@
  *
  *   readHeader()        the header and the slice table, without decoding
  *   layerThresholds()   the bytes each layer needs, for streaming
- *   extras(), alphaOf() what rides after the layers (src/extras.h)
+ *   extras(), alphaOf() what rides after the layers (src/common/extras.h)
  *   decode()            the WebAssembly decoder, once loadWasm() (or
  *                       loadWasmBytes()) has run; it throws before that
  *   newDecodeContext()  a context for containers decoded in order
  *   paintFitted() ...   putting a picture on a canvas
  *
- * The format is described in src/nvdr.h.
+ * The format is described in src/image/nvdr.h.
  */
 
 const MAGIC = 0x5244564e;   // "NVDR" read as a little-endian uint32
 export const VERSION = 16;          // what a container without slices or priors is written as
 export const VERSION_SLICES = 19;   // slices, priors or both; 18 held the priors more loosely, 17 had none
-export const VERSION_PALETTE = 20;  // a picture of few colours: PALETTE in src/nvdr_palette.inc
-export const VERSION_LOSSLESS = 21; // a picture sent exactly: LOSSLESS in src/nvdr_lossless.inc
+export const VERSION_PALETTE = 20;  // a picture of few colours: PALETTE in src/image/nvdr_palette.inc
+export const VERSION_LOSSLESS = 21; // a picture sent exactly: LOSSLESS in src/image/nvdr_lossless.inc
 export const VERSION_FQ = 22;       // 19 with steps that grow with frequency (23: 18 with them),
-export const VERSION_FQ_LOOSE = 23; // FREQUENCY STEPS in src/nvdr_planes.inc
+export const VERSION_FQ_LOOSE = 23; // FREQUENCY STEPS in src/image/nvdr_planes.inc
 const HEADER_SIZE = 32;
 const MAX_PIXELS = 1 << 27; // NVDR_MAX_PIXELS
 export const LAYERS = 3;
@@ -179,7 +179,7 @@ export function layerThresholds(header) {
 }
 
 /**
- * What rides after a container's layers (src/extras.h): chunks of a tag,
+ * What rides after a container's layers (src/common/extras.h): chunks of a tag,
  * a length and data, which no decoder reads as picture. { ALPH, ICCP },
  * each the chunk's bytes, for the tags the file has whole.
  */
@@ -224,7 +224,7 @@ export function sliceParts(header) {
     return out;
 }
 
-/* --- in-loop restoration, mirroring src/restore.c ---------------------- */
+/* --- in-loop restoration, mirroring src/common/restore.c ---------------------- */
 
 /*
  * The decoder: the C one compiled to WebAssembly, installed by

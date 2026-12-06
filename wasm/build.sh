@@ -7,9 +7,9 @@ cd "$(dirname "$0")/.."
 OUT=${OUT:-public/nvdr.wasm}
 TMP=$(mktemp -d)
 FLAGS="--target=wasm32 -O3 -msimd128 -mbulk-memory -ffreestanding -nostdlib -DNVDR_WASM
-       -Iwasm/include -Isrc -Wall -Wno-unused-parameter -Wno-unknown-pragmas
+       -Iwasm/include -Isrc/common -Isrc/image -Isrc/video -Isrc/album -Wall -Wno-unused-parameter -Wno-unknown-pragmas
        -ffunction-sections -fdata-sections"
-for f in src/nvdr.c src/nvdrv.c src/entropy.c src/grain.c src/restore.c src/mc.c wasm/libc.c wasm/api.c; do
+for f in src/image/nvdr.c src/video/nvdrv.c src/common/entropy.c src/common/grain.c src/common/restore.c src/video/mc.c wasm/libc.c wasm/api.c; do
     ${CLANG:-clang} $FLAGS -c "$f" -o "$TMP/$(basename "$f" .c).o"
 done
 # Only the API is exported; the linker drops the encoder and everything

@@ -89,8 +89,8 @@ Não precisa decorar; volte aqui quando um termo aparecer.
 
 ### 4.1 A foto (`.nvdr`)
 
-**Onde:** `src/nvdr.c`, que é dividido em partes (`src/nvdr_*.inc`), e
-`src/nvdr.h`, que descreve o formato.
+**Onde:** `src/image/nvdr.c`, que é dividido em partes (`src/image/nvdr_*.inc`), e
+`src/image/nvdr.h`, que descreve o formato.
 
 **Como funciona, em ordem:**
 
@@ -110,11 +110,11 @@ Não precisa decorar; volte aqui quando um termo aparecer.
      aparece inteiro.
 5. **Transformar e quantizar** o que a predição errou (`nvdr_transform.inc`),
    escolhendo o arredondamento de cada coeficiente pelo custo (RDOQ).
-6. **Codificar tudo** com o codificador aritmético (`src/entropy.c`) e os
+6. **Codificar tudo** com o codificador aritmético (`src/common/entropy.c`) e os
    modelos (`nvdr_models.inc`).
 7. **Pós-processamento guardado em poucos bytes:** filtro de bordas entre
-   blocos (*deblocking*), filtro de restauração (`src/restore.c`) e, se
-   pedido, a "receita" do grão do sensor (`src/grain.c`), que é retirado
+   blocos (*deblocking*), filtro de restauração (`src/common/restore.c`) e, se
+   pedido, a "receita" do grão do sensor (`src/common/grain.c`), que é retirado
    antes e recriado na hora de mostrar.
 
 **Recursos acrescentados por último:**
@@ -122,13 +122,13 @@ Não precisa decorar; volte aqui quando um termo aparecer.
 | Recurso | Para que serve | Onde |
 |---|---|---|
 | Fatias (`--slices`) | codificar uma faixa por núcleo do processador, e isolar estragos de rede | `nvdr_encode.inc`, `nvdr_header.inc` |
-| Modelos iniciais (versão 19; 18 os segurava mais frouxos) | o codificador começa já "sabendo" como fotos costumam ser; nos vídeos (formato 22), cada tipo de quadro e o campo de movimento também | `src/priors.h`, `src/seqpriors.h`, `nvdr_models.inc` |
+| Modelos iniciais (versão 19; 18 os segurava mais frouxos) | o codificador começa já "sabendo" como fotos costumam ser; nos vídeos (formato 22), cada tipo de quadro e o campo de movimento também | `src/image/priors.h`, `src/video/seqpriors.h`, `nvdr_models.inc` |
 | Paleta (versão 20) | desenho, gráfico, captura de tela: até 256 cores guardadas como as cores e um índice por pixel, sem perda, quando sai menor | `nvdr_palette.inc` |
 | Ajuste perceptual | o padrão das ferramentas: passo por tile pela atividade (quantização adaptativa), RDOQ que pesa menos a alta frequência, passo por frequência e XYB; 20 a 29% menos bytes no SSIMULACRA2 e no Butteraugli; `--tune psnr` desliga | `nvdr_encode.inc` |
 | Passo por frequência (versões 22 e 23) | o passo cresce com a frequência, 1 + fq/4 f² vezes o do bloco, força de luma e de croma nos 4 bits altos dos passos; 22 é a 19 com ele, 23 a 18 | `nvdr_planes.inc` |
 | XYB (versões 22 e 23, bit 7 do byte 29) | os planos no espaço de cor do JPEG XL em vez de YCbCr; volta para RGB só com inteiros (igual em C e WASM); no ajuste perceptual, imagens acima de 256×256 | `nvdr_transform.inc` |
 | Sem perda (versão 21) | o mesmo com qualquer número de cores: cópias do vizinho e de trechos anteriores, cache de cores, previsão; capturas de tela perto do WebP sem perda e bem abaixo do PNG | `nvdr_lossless.inc` |
-| Transparência e perfil de cor | guardados depois das camadas, sem quebrar decodificadores antigos | `src/extras.c` |
+| Transparência e perfil de cor | guardados depois das camadas, sem quebrar decodificadores antigos | `src/common/extras.c` |
 | Decodificar com buracos | mostrar o que chegou quando faltam pedaços do arquivo | `nvdr_decode.inc` |
 | Ocultação | faixa perdida vira um degradê em vez de cinza | `nvdr_planes.inc` |
 
@@ -138,7 +138,7 @@ filtro → tabela das fatias → camada 0 → camada 1 → camada 2 → extras
 
 ### 4.2 O álbum (`.nvda`)
 
-**Onde:** `src/nvda.c`, `src/nvda.h`, ferramenta `tools/nvdr_album.c`.
+**Onde:** `src/album/nvda.c`, `src/album/nvda.h`, ferramenta `tools/nvdr_album.c`.
 
 Várias fotos num arquivo só. Fotos parecidas (uma rajada) são previstas
 da foto anterior, como quadros de vídeo, e os modelos aprendidos numa foto
@@ -147,8 +147,8 @@ sem decodificar as outras.
 
 ### 4.3 O vídeo (`.nvdrv`)
 
-**Onde:** `src/nvdrv.c` (o maior arquivo do projeto), `src/nvdrv.h`,
-`src/mc.c`; ferramentas `tools/nvdrv_encode.c` e `tools/nvdrv_decode.c`.
+**Onde:** `src/video/nvdrv.c` (o maior arquivo do projeto), `src/video/nvdrv.h`,
+`src/video/mc.c`; ferramentas `tools/nvdrv_encode.c` e `tools/nvdrv_decode.c`.
 
 Cada quadro do vídeo é, no fundo, uma foto NVDR. O que muda é a predição:
 
@@ -176,7 +176,7 @@ de movimento (~40% dos quadros previstos) e a imagem corrigida (~60%).
 
 ### 4.4 O PNG disfarçado
 
-**Onde:** `src/pngwrap.c`, `tools/nvdr_png.c`, `public/nvdr-png.js`.
+**Onde:** `src/common/pngwrap.c`, `tools/nvdr_png.c`, `public/nvdr-png.js`.
 
 O arquivo NVDR vai dentro de um PNG comum, num pedaço que os
 visualizadores ignoram, e o PNG mostra uma prévia. Qualquer programa

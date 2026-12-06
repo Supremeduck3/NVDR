@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * priors — the models a slice starts from (src/priors.h).
+ * priors — the models a slice starts from (src/image/priors.h).
  *
  *   priors <out.h> <image>...
  *
@@ -15,9 +15,9 @@
  *
  * Built by hand, as the tables are committed:
  *   gcc -O2 -Isrc -Ivendor -fopenmp -o output/priors scripts/analysis/priors.c \
- *       src/entropy.c src/grain.c src/restore.c -lm -lz
+ *       src/common/entropy.c src/common/grain.c src/common/restore.c -lm -lz
  */
-#include "../../src/nvdr.c"
+#include "../../src/image/nvdr.c"
 
 #define NP (sizeof(ColourModels) / sizeof(NvdrProb) + 2 * sizeof(TextureModels) / sizeof(NvdrProb))
 

@@ -133,7 +133,7 @@ ranges that never arrived (`nvdr_decode --missing`, `decode()`'s
   (encoding, decoding in the browser, video, the network), in Portuguese.
 - `NOTEBOOK.md` — the measurements, in the order they were made, with
   what was tried and left out. The formats are specified there and in
-  the headers: `src/nvdr.h`, `src/nvdrv.h`, `src/nvda.h`.
+  the headers: `src/image/nvdr.h`, `src/video/nvdrv.h`, `src/album/nvda.h`.
 - `.github/workflows/ci.yml` — what runs on every push: the build, the
   gate, the decoders against each other, a short fuzz.
 
@@ -145,7 +145,7 @@ smooth and recursive-filter modes, film grain synthesis, restoration
 and overlapped motion compensation of AV1, VVC's adaptive loop filter,
 LZMA's range coder, Reed-Solomon erasure codes as Rizzo applied them to
 packets with Cauchy matrices (Blömer et al.), and Priority Encoding
-Transmission (Albanese et al.). `vendor/stb_image.h` is Sean Barrett's.
+Transmission (Albanese et al.). `third_party/stb_image.h` is Sean Barrett's.
 
 ## Licence
 

@@ -5,7 +5,7 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 
 This product includes third-party software:
 
-  vendor/stb_image.h
+  third_party/stb_image.h
     stb_image v2.30 by Sean Barrett, http://nothings.org/stb
     Public domain (or MIT, at your choice), as stated in the file.
 

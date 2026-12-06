@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
  * nvdr_album — many still images in one .nvda file, each coded with what
- * the codec learned on the ones before it (see src/nvda.h).
+ * the codec learned on the ones before it (see src/album/nvda.h).
  *
  *   nvdr_album pack   <out.nvda> <images...> [--q N] [--band N] [--window N] [--distance D] [--fluid] [--no-predict] [--reorder]
  *   nvdr_album unpack <in.nvda> <out-dir>    [--compare <dir>] [--only N]

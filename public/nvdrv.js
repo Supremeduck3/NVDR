@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * NVDRV in the browser: a sequence, decoded by src/nvdrv.c compiled to
+ * NVDRV in the browser: a sequence, decoded by src/video/nvdrv.c compiled to
  * WebAssembly (nvdr-wasm.js), the code the command-line decoder runs, so
  * every frame is the C decoder's to the bit.
  *

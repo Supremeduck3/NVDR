@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * NVDA albums in the browser. Mirrors src/nvda.c: an index up front, and
+ * NVDA albums in the browser. Mirrors src/album/nvda.c: an index up front, and
  * every photo either coded on its own or predicted from an earlier photo
  * within the album's window. Any photo can be decoded on its own, pulling
  * in only its chain of references; openAlbumImage() below fetches exactly

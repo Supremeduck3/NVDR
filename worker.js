@@ -6,7 +6,7 @@
  *
  * A video longer than one GOP is coded in stretches, one per GOP, which
  * join into the file a single pass writes, to the byte (STRETCHES in
- * src/nvdrv.c). The machine serving the page codes some and hands the
+ * src/video/nvdrv.c). The machine serving the page codes some and hands the
  * rest to the machines named in its NVDR_WORKERS, each running this; see
  * "Vários computadores" in GUIA.md.
  *

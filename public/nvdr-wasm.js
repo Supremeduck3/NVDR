@@ -108,7 +108,7 @@ function put(w, bytes) {
 }
 
 /*
- * A sequence decoder of src/nvdrv.c, the command-line decoder's, on
+ * A sequence decoder of src/video/nvdrv.c, the command-line decoder's, on
  * `bytes` (a whole .nvdrv or any prefix of one): { width, height, next(),
  * close() }. next() is the next frame in display order, { index, kind,
  * partial, pixels } with pixels a copy of its own, or null at the end;
@@ -140,7 +140,7 @@ export function wasmSequence(bytes) {
 
 /*
  * One picture predicted from another of its size, an album's photo
- * (nvdrv_predict_decode() in src/nvdrv.c): the new RGB picture, or null
+ * (nvdrv_predict_decode() in src/video/nvdrv.c): the new RGB picture, or null
  * where the C side returns -1.
  */
 export function wasmPredictDecode(ref, width, height, data) {

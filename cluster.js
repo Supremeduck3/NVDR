@@ -4,7 +4,7 @@
  *
  * nvdrv_encode codes a video longer than one GOP in stretches, one per
  * GOP, on every core of this machine, and joins them into the file one
- * pass writes (STRETCHES in src/nvdrv.c). With NVDR_WORKERS naming other
+ * pass writes (STRETCHES in src/video/nvdrv.c). With NVDR_WORKERS naming other
  * machines that run worker.js,
  *
  *   NVDR_WORKERS=192.168.0.20,192.168.0.21:3005 node server.js

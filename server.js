@@ -397,7 +397,7 @@ function extractFrames(input, framesDir, seconds, maxWidth, done) {
  */
 /*
  * Several still images at once, packed into one .nvda album so each is
- * coded with what the codec learned on the ones before (src/nvda.h).
+ * coded with what the codec learned on the ones before (src/album/nvda.h).
  *
  * The body frames the files itself, so no multipart parser is needed:
  *   u32 count, then per file: u16 name length, UTF-8 name, u32 size, bytes

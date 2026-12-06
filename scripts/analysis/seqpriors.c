@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * seqpriors — the models a sequence starts from (PRIORS in src/nvdrv.c),
- * as src/seqpriors.h.
+ * seqpriors — the models a sequence starts from (PRIORS in src/video/nvdrv.c),
+ * as src/video/seqpriors.h.
  *
  *   NVDRV_DUMP=run.bin nvdrv_encode clip/ out.nvdrv --jobs 1 ...   (as many as wanted)
- *   seqpriors src/seqpriors.h run.bin...
+ *   seqpriors src/video/seqpriors.h run.bin...
  *
  * With NVDRV_DUMP set the encoder appends what each run of models ended
  * with: a class of predicted frame's context at the end of each group of
@@ -16,9 +16,9 @@
  * --jobs 1, or a dump per encode.
  *
  *   gcc -O2 -Isrc -Ivendor -o output/seqpriors scripts/analysis/seqpriors.c \
- *       src/entropy.c src/grain.c src/restore.c src/extras.c -lm -lz
+ *       src/common/entropy.c src/common/grain.c src/common/restore.c src/common/extras.c -lm -lz
  */
-#include "../../src/nvdr.c"
+#include "../../src/image/nvdr.c"
 
 #define CLASSES 4
 #define NP (sizeof(ColourModels) / sizeof(NvdrProb) + 2 * sizeof(TextureModels) / sizeof(NvdrProb))

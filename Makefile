@@ -1,6 +1,7 @@
 # NVDR — still images (format v10) and sequences.
 #
-# Deliberately dependency-free: C11, libm, zlib and stb_image. Nothing
+# Deliberately dependency-free: C11, libm, zlib and stb_image
+# (third_party/). Nothing
 # here needs a GPU, and nothing here should start needing one.
 
 CC      = gcc
@@ -8,14 +9,16 @@ CC      = gcc
 # per-block and shares nothing. Without it the pragmas are ignored and the
 # build still works.
 OPENMP  = $(shell $(CC) -fopenmp -E - < /dev/null > /dev/null 2>&1 && echo -fopenmp)
-CFLAGS  = -std=c11 -O3 -Wall -Wextra -Wno-unused-parameter -Isrc -Ivendor $(OPENMP)
+# The sources by part: shared, still pictures, sequences, albums.
+INC     = -Isrc/common -Isrc/image -Isrc/video -Isrc/album -Ithird_party
+CFLAGS  = -std=c11 -O3 -Wall -Wextra -Wno-unused-parameter $(INC) $(OPENMP)
 LDLIBS  = -lm -lz
 
-CODEC   = src/nvdr.c src/entropy.c src/grain.c src/restore.c src/extras.c
-# nvdr.c is one translation unit in parts (src/nvdr_*.inc), which it includes.
-HEADERS = src/nvdr.h src/entropy.h src/grain.h src/restore.h src/priors.h src/extras.h $(wildcard src/nvdr_*.inc)
-SEQ     = $(CODEC) src/nvdrv.c src/mc.c
-SEQ_H   = $(HEADERS) src/nvdrv.h src/mc.h src/seqpriors.h
+CODEC   = src/image/nvdr.c src/common/entropy.c src/common/grain.c src/common/restore.c src/common/extras.c
+# nvdr.c is one translation unit in parts (src/image/nvdr_*.inc), which it includes.
+HEADERS = src/image/nvdr.h src/common/entropy.h src/common/grain.h src/common/restore.h src/image/priors.h src/common/extras.h $(wildcard src/image/nvdr_*.inc)
+SEQ     = $(CODEC) src/video/nvdrv.c src/video/mc.c
+SEQ_H   = $(HEADERS) src/video/nvdrv.h src/video/mc.h src/video/seqpriors.h
 TOOLS   = nvdr_encode nvdr_decode nvdrv_encode nvdrv_decode nvdr_album nvdr_png nvdr_batch
 
 all: $(TOOLS)
@@ -26,14 +29,14 @@ nvdr_encode: tools/nvdr_encode.c $(CODEC) $(HEADERS)
 nvdr_decode: tools/nvdr_decode.c $(CODEC) $(HEADERS)
 	$(CC) $(CFLAGS) -o $@ tools/nvdr_decode.c $(CODEC) $(LDLIBS)
 
-nvdr_album: tools/nvdr_album.c src/nvda.c src/nvda.h $(SEQ) $(SEQ_H)
-	$(CC) $(CFLAGS) -o $@ tools/nvdr_album.c src/nvda.c $(SEQ) $(LDLIBS)
+nvdr_album: tools/nvdr_album.c src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
+	$(CC) $(CFLAGS) -o $@ tools/nvdr_album.c src/album/nvda.c $(SEQ) $(LDLIBS)
 
-nvdr_batch: tools/nvdr_batch.c src/pngwrap.c src/pngwrap.h $(CODEC) $(HEADERS)
-	$(CC) $(CFLAGS) -o $@ tools/nvdr_batch.c src/pngwrap.c $(CODEC) $(LDLIBS)
+nvdr_batch: tools/nvdr_batch.c src/common/pngwrap.c src/common/pngwrap.h $(CODEC) $(HEADERS)
+	$(CC) $(CFLAGS) -o $@ tools/nvdr_batch.c src/common/pngwrap.c $(CODEC) $(LDLIBS)
 
-nvdr_png: tools/nvdr_png.c src/pngwrap.c src/pngwrap.h src/nvda.c src/nvda.h $(SEQ) $(SEQ_H)
-	$(CC) $(CFLAGS) -o $@ tools/nvdr_png.c src/pngwrap.c src/nvda.c $(SEQ) $(LDLIBS)
+nvdr_png: tools/nvdr_png.c src/common/pngwrap.c src/common/pngwrap.h src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
+	$(CC) $(CFLAGS) -o $@ tools/nvdr_png.c src/common/pngwrap.c src/album/nvda.c $(SEQ) $(LDLIBS)
 
 nvdrv_encode: tools/nvdrv_encode.c $(SEQ) $(SEQ_H)
 	$(CC) $(CFLAGS) -o $@ tools/nvdrv_encode.c $(SEQ) $(LDLIBS)
@@ -47,12 +50,12 @@ nvdrv_decode: tools/nvdrv_decode.c $(SEQ) $(SEQ_H)
 # --static nvdr` says: -lnvdr -lm -lz, and OpenMP when built with it.
 # LIB_VERSION is the still container's version and the sequence format's.
 LIB_VERSION = 18.21
-LIB_SRC = $(SEQ) src/nvda.c src/pngwrap.c
+LIB_SRC = $(SEQ) src/album/nvda.c src/common/pngwrap.c
 LIB_OBJ = $(LIB_SRC:src/%.c=build/%.o)
-LIB_H   = src/nvdr.h src/nvdrv.h src/nvda.h src/pngwrap.h src/extras.h
+LIB_H   = src/image/nvdr.h src/video/nvdrv.h src/album/nvda.h src/common/pngwrap.h src/common/extras.h
 
-build/%.o: src/%.c $(SEQ_H) src/nvda.h src/pngwrap.h
-	@mkdir -p build
+build/%.o: src/%.c $(SEQ_H) src/album/nvda.h src/common/pngwrap.h
+	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -fPIC -c -o $@ $<
 
 libnvdr.a: $(LIB_OBJ)
@@ -76,9 +79,9 @@ check: $(TOOLS)
 # Mutates real containers and decodes them under AddressSanitizer and
 # UndefinedBehaviorSanitizer. Any out-of-bounds access stops it with the
 # offending input left in fuzz_last_input.bin.
-fuzz_nvdr: scripts/fuzz.c src/nvda.c src/nvda.h $(SEQ) $(SEQ_H)
+fuzz_nvdr: scripts/fuzz.c src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
 	$(CC) -std=c11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
-	    -Isrc -Ivendor $(OPENMP) -o $@ scripts/fuzz.c src/nvda.c $(SEQ) $(LDLIBS)
+	    $(INC) $(OPENMP) -o $@ scripts/fuzz.c src/album/nvda.c $(SEQ) $(LDLIBS)
 
 fuzz: fuzz_nvdr
 
@@ -86,7 +89,7 @@ fuzz: fuzz_nvdr
 # (it includes nvdr.c itself, for the models' layout).
 output/seqpriors: scripts/analysis/seqpriors.c $(CODEC) $(HEADERS)
 	mkdir -p output
-	$(CC) $(CFLAGS) -Isrc -Ivendor -o $@ scripts/analysis/seqpriors.c src/entropy.c src/grain.c src/restore.c src/extras.c $(LDLIBS)
+	$(CC) $(CFLAGS) $(INC) -o $@ scripts/analysis/seqpriors.c src/common/entropy.c src/common/grain.c src/common/restore.c src/common/extras.c $(LDLIBS)
 
 output/convert: scripts/analysis/convert.c $(CODEC) $(HEADERS)
 	mkdir -p output
@@ -107,14 +110,14 @@ bench-photos: nvdr_encode nvdr_decode output/convert
 # The decoder for the browser, as WebAssembly: clang and wasm-ld only.
 wasm: public/nvdr.wasm
 
-public/nvdr.wasm: $(CODEC) $(HEADERS) src/mc.c src/mc.h wasm/api.c wasm/libc.c wasm/include/*.h wasm/build.sh
+public/nvdr.wasm: $(CODEC) $(HEADERS) src/video/mc.c src/video/mc.h wasm/api.c wasm/libc.c wasm/include/*.h wasm/build.sh
 	./wasm/build.sh
 
 # The example files public/galeria.html shows: one image, and an album
 # whose photos are a pan over one sample, interleaved with other samples.
 demo: nvdr_encode nvdr_album
 	mkdir -p public/demo output/demo_frames
-	$(CC) -std=c11 -O2 -Isrc -Ivendor -o output/frames scripts/analysis/frames.c $(CODEC) $(LDLIBS)
+	$(CC) -std=c11 -O2 $(INC) -o output/frames scripts/analysis/frames.c $(CODEC) $(LDLIBS)
 	./output/frames samples/montanha_pessoas.jpg output/demo_frames pan 6
 	./nvdr_encode samples/montanha_pessoas.jpg public/demo/montanha.nvdr > /dev/null
 	./nvdr_album pack public/demo/galeria.nvda output/demo_frames/f000.ppm samples/OIP-1304511485.jpg \

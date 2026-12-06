@@ -784,9 +784,9 @@ coisa em `src/`.
 Os modelos do codificador aritmético não começam do zero: começam de
 tabelas aprendidas, que vão dentro do código e portanto do formato.
 
-- **Fotos:** `src/priors.h`, feito por `scripts/analysis/priors.c` a
+- **Fotos:** `src/image/priors.h`, feito por `scripts/analysis/priors.c` a
   partir das amostras.
-- **Vídeo (formato 22):** `src/seqpriors.h`, com uma tabela por classe de
+- **Vídeo (formato 22):** `src/video/seqpriors.h`, com uma tabela por classe de
   quadro (P e três tipos de B) e uma para o campo de movimento de P e de
   B. O quadro intra usa a tabela de fotos direcionais.
 
@@ -798,7 +798,7 @@ make output/seqpriors
 for c in clean noisy multi long; do
   NVDRV_DUMP=/tmp/$c.bin ./nvdrv_encode samples/video/bench/$c /tmp/$c.nvdrv --q 24 --jobs 1
 done
-./output/seqpriors src/seqpriors.h /tmp/*.bin
+./output/seqpriors src/video/seqpriors.h /tmp/*.bin
 make && make wasm
 ```
 

@@ -25,7 +25,7 @@
  *   nvdr_wasm_use_ctx(k)         the next decode starts from it and
  *                                leaves the frame's models in it
  *
- * and the sequence decoder of src/nvdrv.c, and its one picture predicted
+ * and the sequence decoder of src/video/nvdrv.c, and its one picture predicted
  * from another (an album's), further down.
  */
 #include <stdint.h>

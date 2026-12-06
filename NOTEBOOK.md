@@ -753,7 +753,7 @@ the source. The decoder applies it after deblocking. In a sequence the
 restored picture is the one later frames predict from, so the filter is
 in the loop, and a frame's gain is also every later frame's.
 
-The filter is VVC's adaptive loop filter, simplified (`src/restore.c`):
+The filter is VVC's adaptive loop filter, simplified (`src/common/restore.c`):
 a 7x7 diamond for luma and a 5x5 one for colour, each neighbour entering
 as its difference from the centre clipped to one of four bounds, so a
 neighbour across a strong edge counts no more than one across a weak
@@ -1447,7 +1447,7 @@ Sequences do not use it. The large win between images is in their
 content, not in their statistics: a photo that repeats most of an
 earlier one could be predicted from it the way a video frame is.
 
-`.nvda` is the album: many images in one file (`src/nvda.h`, format 3).
+`.nvda` is the album: many images in one file (`src/album/nvda.h`, format 3).
 Each image is coded one of two ways:
 
 - **on its own**, as a v11 container;
@@ -2513,7 +2513,7 @@ smaller.
 Sensor noise is the most expensive thing in a photograph to code and the
 least worth keeping exactly: every grain is random, so the codec pays
 full price for detail no one could tell from other grain of the same
-size and strength. With `--grain auto` or `on` (`src/grain.c`) the
+size and strength. With `--grain auto` or `on` (`src/common/grain.c`) the
 encoder measures the noise, filters it out, codes the clean picture, and
 stores 22 bytes after the header (flag 0x08, their length in header
 byte 29): the noise's strength at 16 brightnesses, how far a grain
@@ -2964,12 +2964,12 @@ frame, three times its budget at 24 fps, and the C decoder to 130 ms:
 - The C decoder built, for every reference, all sixteen quarter-pixel
   phases of the whole frame before predicting from it, as the encoder
   does for its searches: 88% of its time. It now filters only the
-  region each block reads (`src/mc.c`), with the same sums and rounding,
+  region each block reads (`src/video/mc.c`), with the same sums and rounding,
   so the pixels are the planes' to the bit. 25 frames: 3.2 s to 0.87 s.
 - The page's video tab never loaded the WebAssembly decoder (only the
   image tab's workers did), so every frame was decoded in JavaScript,
   57% of it in motion compensation. The tab now loads it, and
-  `src/mc.c` is compiled into it, so containers and predictions both run
+  `src/video/mc.c` is compiled into it, so containers and predictions both run
   as C: 125 ms a frame to 35 ms in Node, and in Chromium 37 ms to decode
   and 4 ms to show against 41.7: real time, no frame dropped.
 
@@ -3173,7 +3173,7 @@ before it learnt. From version 18 it starts from what pictures in
 general teach instead. `scripts/analysis/priors.c` codes a set of
 pictures whole (the six samples and a frame of each bench clip,
 progressive and directional, q 16, 24 and 40) and averages, context by
-context, the probability each ended at; `src/priors.h` and
+context, the probability each ended at; `src/image/priors.h` and
 `public/nvdr-priors.js` hold the result, 2105 probabilities for each of
 the two modes, to 8 bits. A context starts there with a count of 12, so
 it still moves an eighth of the way per symbol.
@@ -3206,7 +3206,7 @@ written for a few days) still decode.
 ### Transparency and the colour profile
 
 A picture with an alpha channel lost it, and one with an ICC profile
-was read as sRGB. Both now ride after the layers (`src/extras.h`), as
+was read as sRGB. Both now ride after the layers (`src/common/extras.h`), as
 chunks of a tag, a length and data. A decoder reads a container by the
 sizes in its header, so what follows the last layer was never read:
 every decoder since v10 shows such a file as the same picture, opaque
@@ -3272,7 +3272,7 @@ the format changes anyway.
 in one change of format. Sequences: every group of pictures starts each
 class of predicted frame from its own table, the intra frame from the
 stills' directional table, and the motion field (P or B) from its own;
-all at a count of 48 (`src/seqpriors.h`, made by
+all at a count of 48 (`src/video/seqpriors.h`, made by
 `scripts/analysis/seqpriors.c` from the encoder's NVDRV_DUMP runs on
 the four bench clips at q 12, 24 and 48). A dump run writes format 21
 from even odds: dumped from runs that start at the tables, the averages
@@ -3311,7 +3311,7 @@ on its side.
 
 The quadtree codes a drawing's hard edges as texture, approximately and
 at a price. A picture of 256 colours or fewer can instead be its
-colours and an index per pixel, losslessly (`src/nvdr_palette.inc`):
+colours and an index per pixel, losslessly (`src/image/nvdr_palette.inc`):
 each index against its left, top and top-right neighbours ("same as
 left?", "same as top?", "same as top-right?", then the index through a
 tree), eight contexts each from which of those neighbours agree. The
@@ -3617,7 +3617,7 @@ on.
 ## Lossless pictures (container 21)
 
 The palette took pictures of 256 colours or fewer; a screenshot with
-antialiased text has more. Container 21 (`src/nvdr_lossless.inc`)
+antialiased text has more. Container 21 (`src/image/nvdr_lossless.inc`)
 sends any picture exactly: YCoCg-R (reversible in integers); per pixel,
 the palette's "same as left / above / above right?"; else a copy, LZ77's
 "the next n pixels are those d back" (the last distance again for one
@@ -4023,7 +4023,7 @@ carries it.
 
 ## Sequences
 
-`src/nvdrv.c` codes a sequence of frames, and the frame codec does not
+`src/video/nvdrv.c` codes a sequence of frames, and the frame codec does not
 change to make it work: a predicted frame is an ordinary NVDR container
 whose image happens to be the prediction error, biased to the middle of
 the range. Frame 0 is coded on its own; every frame after it is the error
