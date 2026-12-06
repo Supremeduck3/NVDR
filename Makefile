@@ -25,32 +25,31 @@ TOOLS   = $(addprefix build/,nvdr_encode nvdr_decode nvdrv_encode nvdrv_decode n
 
 all: $(TOOLS)
 
-build/nvdr_encode: tools/nvdr_encode.c $(CODEC) $(HEADERS)
-	@mkdir -p build
+# The folder the tools go to, made once. Plain `mkdir build`, not
+# `mkdir -p`: a Windows make without a Unix shell runs recipes in cmd.exe,
+# where -p is a folder name and the second rule to run it fails.
+build:
+	mkdir build
+
+build/nvdr_encode: tools/nvdr_encode.c $(CODEC) $(HEADERS) | build
 	$(CC) $(CFLAGS) -o $@ tools/nvdr_encode.c $(CODEC) $(LDLIBS)
 
-build/nvdr_decode: tools/nvdr_decode.c $(CODEC) $(HEADERS)
-	@mkdir -p build
+build/nvdr_decode: tools/nvdr_decode.c $(CODEC) $(HEADERS) | build
 	$(CC) $(CFLAGS) -o $@ tools/nvdr_decode.c $(CODEC) $(LDLIBS)
 
-build/nvdr_album: tools/nvdr_album.c src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
-	@mkdir -p build
+build/nvdr_album: tools/nvdr_album.c src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H) | build
 	$(CC) $(CFLAGS) -o $@ tools/nvdr_album.c src/album/nvda.c $(SEQ) $(LDLIBS)
 
-build/nvdr_batch: tools/nvdr_batch.c src/common/pngwrap.c src/common/pngwrap.h $(CODEC) $(HEADERS)
-	@mkdir -p build
+build/nvdr_batch: tools/nvdr_batch.c src/common/pngwrap.c src/common/pngwrap.h $(CODEC) $(HEADERS) | build
 	$(CC) $(CFLAGS) -o $@ tools/nvdr_batch.c src/common/pngwrap.c $(CODEC) $(LDLIBS)
 
-build/nvdr_png: tools/nvdr_png.c src/common/pngwrap.c src/common/pngwrap.h src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
-	@mkdir -p build
+build/nvdr_png: tools/nvdr_png.c src/common/pngwrap.c src/common/pngwrap.h src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H) | build
 	$(CC) $(CFLAGS) -o $@ tools/nvdr_png.c src/common/pngwrap.c src/album/nvda.c $(SEQ) $(LDLIBS)
 
-build/nvdrv_encode: tools/nvdrv_encode.c $(SEQ) $(SEQ_H)
-	@mkdir -p build
+build/nvdrv_encode: tools/nvdrv_encode.c $(SEQ) $(SEQ_H) | build
 	$(CC) $(CFLAGS) -o $@ tools/nvdrv_encode.c $(SEQ) $(LDLIBS)
 
-build/nvdrv_decode: tools/nvdrv_decode.c $(SEQ) $(SEQ_H)
-	@mkdir -p build
+build/nvdrv_decode: tools/nvdrv_decode.c $(SEQ) $(SEQ_H) | build
 	$(CC) $(CFLAGS) -o $@ tools/nvdrv_decode.c $(SEQ) $(LDLIBS)
 
 # The codec as a library, for a program that calls it instead of running
