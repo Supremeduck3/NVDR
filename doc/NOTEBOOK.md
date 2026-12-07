@@ -3927,6 +3927,79 @@ SSIMULACRA2 / Butteraugli, two +4.4% / +4.2%. The tiles, the
 frequency steps and the leaves' own sizes already take what masking by
 variance has to give; JPEG XL's lead at a camera's scale is elsewhere.
 
+## Encoder search
+
+Where the directional encoder's time goes (callgrind, one thread, the
+Soyuz test picture): RDOQ 36%, the forward transform 28%, leaf_levels
+10%, quant_steps 5%. The video encoder is the same shape (RDOQ 28%,
+transform 23%); its whole motion search is about 13%.
+
+Not the way: built entire for AVX2 (no FMA, so the same bytes) or for
+this machine with AVX-512, the encoder is 0 to 5% faster, within the
+noise; the transform rewritten to keep its sums in registers came out
+20% slower than what the compiler makes of the plain loops. RDOQ is
+branches and table look-ups, which vector units do not help. A GPU for
+the motion search could save at most the 13%.
+
+The way is to search less. Per leaf the encoder screens the 43
+directions by a Hadamard sum, keeps 9 plus flat, codes all ten with the
+DCT (RDOQ included), then each of them again with the six other
+transform types, then the two best in full: some 72 full leaf codings,
+at every size the quadtree tries. Each pruning measured alone on the
+four test pictures (8 qualities, directional, one thread), BD-rate by
+SSIMULACRA2 / Butteraugli / PSNR-Y against the full search, and time:
+
+    reuse the search's decision when coding for real     +0.27 +0.17 -0.12   x0.96
+    other types only on the 2 cheapest modes             +1.78 +2.12 +1.55   x0.48
+    ... on the 3 cheapest                                +1.14 +1.64 +1.14   x0.57
+    rank without RDOQ (fast_rank)                        -0.18 +0.18 +0.93   x0.75
+    directions kept 9, 9, 4, 3 by size (4 to 32)         -0.04 +0.38 -0.07   x0.94
+    ... 6, 6, 3, 2                                       +0.43 +0.46 +0.69   x0.70
+    drop directions over 1.3 x the best Hadamard sum     +0.12 +0.28 +0.43   x0.91
+    no other types where the DCT leaves no texture       -0.46 -0.39 +0.72   x0.86
+    other types only within 10% of the best DCT cost     -0.08 +0.39 +0.75   x0.71
+    --fast (2 cheapest, no RDOQ in the ranking)          +1.01 +0.30 +2.44   x0.39
+
+and together:
+
+    the four near-free ones                              -0.74 -0.75 +2.02   x0.66
+    ... and other types within 10% (effort 2)            -0.31 -1.03 +2.06   x0.42
+    ... within 5%                                        +0.27 -0.03 +2.91   x0.36
+    ... within 10%, directions 6, 6, 3, 2                -0.29 -0.81 +2.69   x0.47
+
+On the five camera crops, effort 2 against the full search: -0.70 /
+-1.11 / +0.85, x0.42 (2618 s -> 1100 s). Several prunings come out a
+little better than the full search by the perceptual metrics: a choice
+made on less of the estimate is not always the worse one, and RDOQ in
+the ranking favours what PSNR rewards. It is the default now (`effort`
+2, SEARCH EFFORT in nvdr_encode.inc), for pictures coded on their own;
+`--effort 3` keeps the full search, which is what `--tune psnr` users
+who want every last decibel should pass. Predicted frames are as
+before.
+
+## Decoding faster, the same pixels
+
+Where the C decoder's time goes on the 1920 px test picture (callgrind):
+not the range decoder but the restoration filter (39% progressive, 58%
+directional), the XYB conversion (25%, 16%) and the 4:2:0 upsampling
+(9%). All three are integers, so they can be made faster without a bit
+changing:
+
+- the filter computed its twelve taps' offsets for every pixel; now
+  once per plane, and the four pixels of a block's row are summed in
+  four 32-bit lanes of the compiler's vector types (SSE2, NEON, and
+  WebAssembly's SIMD in the browser): 1.35 G -> 0.84 G instructions.
+  Sixteen lanes at once, four blocks with their own coefficients, was
+  slower (1.6 G): the compiler splits them badly;
+- XYB's three 64-bit cubes per pixel come from three tables of 65536
+  made at start by the same formulas: 364 M -> 264 M;
+- the upsampling's 9a + 3b + 3c + d is 3(3a + c) + (3b + d): columns
+  once per row, then across, both simple loops: 133 M -> 18 M.
+
+In all: 1.46 G -> 1.04 G instructions progressive (-29%), 2.31 G ->
+1.70 G directional (-26%); the decoded pictures, C and WebAssembly,
+identical to the bit.
+
 ## Damaged input
 
 Every test until this point fed the decoders valid files, or valid files

@@ -160,6 +160,28 @@ static void make_parents(const char* path) {
     free(p);
 }
 
+/* Whether two paths name one file: the same spelling (on Windows, case and
+ * '/' against '\\' aside), or the same file on disk where the system says
+ * which (st_ino is 0 on Windows). Writing an output over its own input
+ * would destroy the original. */
+static int same_file(const char* a, const char* b) {
+    const char *x = a, *y = b;
+    for (;; x++, y++) {
+        int c = (unsigned char)*x, d = (unsigned char)*y;
+#ifdef _WIN32
+        if (c == '\\') c = '/';
+        if (d == '\\') d = '/';
+        if (c >= 'A' && c <= 'Z') c += 32;
+        if (d >= 'A' && d <= 'Z') d += 32;
+#endif
+        if (c != d) break;
+        if (!c) return 1;
+    }
+    struct stat p, q;
+    return stat(a, &p) == 0 && stat(b, &q) == 0 && p.st_ino != 0 &&
+           p.st_ino == q.st_ino && p.st_dev == q.st_dev;
+}
+
 static int newer(const char* out, const char* in) {
     struct stat a, b;
     return stat(out, &a) == 0 && stat(in, &b) == 0 && a.st_mtime >= b.st_mtime;
@@ -211,9 +233,9 @@ static void usage(const char* a0) {
         "                   lose packets and for the cores (auto by height, the\n"
         "                   default; 0 none)\n"
         "  --q N            quantiser step (default 24; smaller is better and larger)\n"
-        "  --fast           try the other transform types only on the two cheapest\n"
-        "                   modes of a leaf, ranked without RDOQ: about 3.5 times\n"
-        "                   faster, ~1%% bigger\n"
+        "  --effort N       2 (default) or 3, as nvdr_encode's\n"
+        "  --fast           also try the other transform types only on the two\n"
+        "                   cheapest modes of a leaf\n"
         "  --grain M        off (default), auto or on, as nvdr_encode's\n"
         "  --chroma M       auto (default), 420 or 444, as nvdr_encode's\n"
         "  with --as png or both, the preview as nvdr_png makes it:\n"
@@ -252,6 +274,7 @@ int main(int argc, char** argv) {
         }
         else if (!strcmp(argv[i], "--q") && i + 1 < argc) cfg.q = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--fast")) { cfg.tx_modes = 2; cfg.fast_rank = 1; }
+        else if (!strcmp(argv[i], "--effort") && i + 1 < argc) cfg.effort = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--as") && i + 1 < argc) {
             const char* v = argv[++i];
             as_nvdr = !strcmp(v, "nvdr") || !strcmp(v, "both");
@@ -329,6 +352,8 @@ int main(int argc, char** argv) {
         int skip = 0, ok = 0;
         double ib = 0, ob = 0, t = now();
         if (!in || !nv || !pn) snprintf(msg, sizeof msg, "ERRO: sem memória");
+        else if ((as_png && same_file(pn, in)) || (as_nvdr && same_file(nv, in)))
+            snprintf(msg, sizeof msg, "ERRO: a saída seria o próprio original; escolha outra pasta para salvar");
         else if (!force && (!as_nvdr || newer(nv, in)) && (!as_png || newer(pn, in))) skip = 1;
         else {
             NvdrImage img;

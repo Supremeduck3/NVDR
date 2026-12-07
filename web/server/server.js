@@ -610,6 +610,40 @@ function handleVideo(req, res) {
  * stays done, and a new run skips it.
  */
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const LOCAL_NAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/*
+ * Whether a request for /batch or /pick-folder really comes from this
+ * server's own page. Coming from this machine is not enough: any site the
+ * user has open sends its requests from here too. So also:
+ *  - the Host is localhost, 127.0.0.1 or [::1], never a name an attacker's
+ *    DNS points at 127.0.0.1 (DNS rebinding);
+ *  - the Origin, when the browser sends one, is this server's;
+ *  - it carries the header x-nvdr-local, which a page of another origin
+ *    cannot send without asking first (CORS preflight), and this server
+ *    never says yes.
+ * Answers null when it does, or why not.
+ */
+function notFromOwnPage(req) {
+    if (!LOOPBACK.has(req.socket.remoteAddress)) return 'só funciona com a página aberta na própria máquina (localhost).';
+    const hostName = (h) => { try { return new URL(`http://${h}`).hostname; } catch { return null; } };
+    if (!LOCAL_NAMES.has(hostName(req.headers.host || ''))) return 'pedido para outro endereço que não localhost.';
+    const origin = req.headers.origin;
+    if (origin !== undefined) {
+        let o = null;
+        try { o = new URL(origin); } catch { /* "null" and the like */ }
+        if (!o || o.protocol !== 'http:' || o.host !== req.headers.host) return 'pedido vindo de outro site.';
+    }
+    if (req.headers['x-nvdr-local'] !== '1') return 'pedido sem a marca da página do NVDR.';
+    return null;
+}
+
+/* Whether `p` is `dir` or inside it (case aside on Windows). */
+function isInside(p, dir) {
+    const norm = (x) => (process.platform === 'win32' ? x.toLowerCase() : x);
+    const rel = path.relative(norm(dir), norm(p));
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
 
 function handleBatch(req, res) {
     const refuse = (code, text) => {
@@ -618,9 +652,8 @@ function handleBatch(req, res) {
             res.end(text);
         }
     };
-    if (!LOOPBACK.has(req.socket.remoteAddress)) {
-        return refuse(403, 'Codificar uma pasta só funciona com a página aberta na própria máquina (localhost).');
-    }
+    const why = notFromOwnPage(req);
+    if (why) return refuse(403, `Codificar uma pasta: ${why}`);
     let body = '';
     req.on('data', (c) => { body += c; if (body.length > 65536) req.destroy(); });
     req.on('end', () => {
@@ -633,6 +666,13 @@ function handleBatch(req, res) {
         let st;
         try { st = fs.statSync(dir); } catch { return refuse(400, `A pasta ${dir} não existe.`); }
         if (!st.isDirectory()) return refuse(400, `${dir} não é uma pasta.`);
+        // Never into the folder this server publishes: what is written there
+        // anyone who can reach the server could download.
+        const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+        const dest = real(out || path.join(dir, 'nvdr'));
+        if (isInside(dest, real(PUBLIC_DIR))) {
+            return refuse(400, `Não salvo em ${dest}: é a pasta que o servidor publica. Escolha outra em "Salvar em".`);
+        }
         const exe = findExecutable(BIN_DIR, 'nvdr_batch');
         if (!exe) {
             return refuse(500, `nvdr_batch não encontrado em ${BIN_DIR}. Rode \`make\` na pasta do projeto, ` +
@@ -713,9 +753,8 @@ function handlePickFolder(req, res) {
             res.end(JSON.stringify(obj));
         }
     };
-    if (!LOOPBACK.has(req.socket.remoteAddress)) {
-        return answer(403, { error: 'Escolher uma pasta só funciona com a página aberta na própria máquina (localhost).' });
-    }
+    const why = notFromOwnPage(req);
+    if (why) return answer(403, { error: `Escolher uma pasta: ${why}` });
     let body = '';
     req.on('data', (c) => { body += c; if (body.length > 8192) req.destroy(); });
     req.on('end', () => {

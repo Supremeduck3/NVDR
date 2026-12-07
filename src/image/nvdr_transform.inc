@@ -54,6 +54,7 @@ NvdrConfig nvdr_default_config(void) {
     c.halves = 1;
     c.tx_modes = 0;
     c.fast_rank = 0;
+    c.effort = 2;
     /* The split decision is flat across 0.06..0.3; this is the middle. */
     c.lambda_k = 0.12f;
     c.max_block = NVDR_MAX_BLOCK;

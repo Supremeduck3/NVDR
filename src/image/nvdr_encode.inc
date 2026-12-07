@@ -56,6 +56,7 @@ typedef struct {
     int            try_halves;  /* whether the search cuts nodes in two (they are flagged anyway) */
     int            tx_modes;    /* see NvdrConfig */
     int            fast_rank;   /* see NvdrConfig */
+    int            prune;       /* SEARCH EFFORT 2 */
     /* While try_modes() ranks a leaf's modes and transform types,
      * leaf_levels() measures a directional leaf's error on its
      * coefficients and paints nothing; the EST_KEEP cheapest so measured
@@ -286,6 +287,26 @@ static void leaf_emit(Enc* e, Sink* s0, Sink* s1, int sc, int mode, int tx,
  */
 /* How many directional modes code_leaf() tries in full after screening. */
 #define DIR_TRIED 9
+/*
+ * SEARCH EFFORT
+ * -------------
+ * At effort 2 (the default) a picture coded on its own prunes its
+ * leaves' search where measuring showed it costs nothing:
+ *   - a leaf of 16 keeps 4 directions after the Hadamard screen, one of
+ *     32 keeps 3, as HEVC's reference encoder does (9 below 16);
+ *   - directions whose Hadamard sum is over 1.3 times the best's go;
+ *   - modes are ranked on levels rounded with the dead zone, RDOQ kept
+ *     for the finalists (fast_rank);
+ *   - the other transform types are tried only on modes whose cost with
+ *     the DCT is within 10% of the best, and never on a mode that leaves
+ *     no texture to transform.
+ * On the four test pictures, directional, against effort 3 (all of it):
+ * 2.4 times faster, -0.3% / -1.0% BD-rate by SSIMULACRA2 / Butteraugli,
+ * +2.1% by PSNR-Y (doc/NOTEBOOK.md, "Encoder search").
+ */
+static const int EFFORT2_DIRS[4] = { 9, 9, 4, 3 };   /* by size class of the leaf's shorter side */
+#define EFFORT2_SATD_CUT 1.3
+#define EFFORT2_TX_WITHIN 0.10
 /* Mean squared error per sample above which a leaf of a picture with a
  * base tries the other modes besides INTER. */
 #define INTRA_TRY 16.0
@@ -362,6 +383,7 @@ static double try_modes(Enc* e, int x, int y, int w, int h, const int* cand, int
     static _Thread_local int dl[3], lv[3][NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
     int sh = shape_of(w, h);
     double jd[1 + DIR_TRIED];
+    int jd_tex[1 + DIR_TRIED];
     e->estimate = 1;
     e->ntop = 0;
     /* The leaf's predictions are kept until code_leaf() has coded it. */
@@ -370,18 +392,24 @@ static double try_modes(Enc* e, int x, int y, int w, int h, const int* cand, int
     e->pc_n = 0;
     for (int ci = 0; ci < nc; ci++) {
         Sink c0 = { NULL, 0 }, c1[2] = { { NULL, 0 }, { NULL, 0 } };
-        double d = leaf_levels(e, x, y, w, h, 0, cand[ci], TX_DCT, dl, lv, NULL);
+        int tex = 0;
+        double d = leaf_levels(e, x, y, w, h, 0, cand[ci], TX_DCT, dl, lv, &tex);
+        jd_tex[ci] = tex;
         leaf_emit(e, &c0, c1, sh, cand[ci], TX_DCT, dl, lv);
         jd[ci] = d + e->p->lambda * (c0.bits + c1[0].bits + c1[1].bits);
         keep_estimate(e, jd[ci], cand[ci], TX_DCT);
     }
     int rounds = e->tx_modes > 0 && e->tx_modes < nc ? e->tx_modes : nc;
+    double jbest = 1e300;
+    for (int ci = 0; ci < nc; ci++) if (jd[ci] < jbest) jbest = jd[ci];
     for (int r = 0; r < rounds; r++) {
         int bi = -1;
         for (int ci = 0; ci < nc; ci++) if (jd[ci] < 1e299 && (bi < 0 || jd[ci] < jd[bi])) bi = ci;
         if (bi < 0) break;
+        /* SEARCH EFFORT: the rest are further from the best still */
+        if (e->prune && jd[bi] > jbest * (1.0 + EFFORT2_TX_WITHIN)) break;
         int t;
-        choose_tx(e, x, y, w, h, cand[bi], jd[bi], &t);
+        if (!(e->prune && !jd_tex[bi])) choose_tx(e, x, y, w, h, cand[bi], jd[bi], &t);
         jd[bi] = 1e300;
     }
     e->estimate = 0;
@@ -435,6 +463,7 @@ static double code_leaf(Enc* e, Sink* s0, Sink* s1, int x, int y, int w, int h, 
          * lambda times bits coded. The canvas ends up holding the last
          * tried, so the winner is reconstructed again. */
         int cand[1 + DIR_TRIED] = { 0 }, nc = 1;
+        int DT = e->prune ? EFFORT2_DIRS[size_class(w < h ? w : h)] : DIR_TRIED;
         {
             const Canvas* cv = &e->p->cv;
             int pr[NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
@@ -443,14 +472,20 @@ static double code_leaf(Enc* e, Sink* s0, Sink* s1, int x, int y, int w, int h, 
                 dir_predict(cv, 0, x, y, w, h, m, pr);
                 double sat = satd_leaf(e->p->src[0], cv->pw, x, y, w, h, pr);
                 int k = nc - 1;
-                if (k < DIR_TRIED) { cand[nc++] = m; sc_best[k] = sat; }
-                else if (sat < sc_best[DIR_TRIED - 1]) { cand[DIR_TRIED] = m; sc_best[DIR_TRIED - 1] = sat; }
+                if (k < DT) { cand[nc++] = m; sc_best[k] = sat; }
+                else if (sat < sc_best[DT - 1]) { cand[DT] = m; sc_best[DT - 1] = sat; }
                 else continue;
                 /* keep the tried list sorted by score */
-                for (int a = (k < DIR_TRIED ? k : DIR_TRIED - 1); a > 0 && sc_best[a] < sc_best[a - 1]; a--) {
+                for (int a = (k < DT ? k : DT - 1); a > 0 && sc_best[a] < sc_best[a - 1]; a--) {
                     double t = sc_best[a]; sc_best[a] = sc_best[a - 1]; sc_best[a - 1] = t;
                     int tm = cand[a + 1]; cand[a + 1] = cand[a]; cand[a] = tm;
                 }
+            }
+            /* SEARCH EFFORT: directions far worse than the best one go */
+            if (e->prune && nc > 2) {
+                int keep = 2;
+                while (keep < nc && sc_best[keep - 1] <= sc_best[0] * EFFORT2_SATD_CUT) keep++;
+                nc = keep;
             }
         }
         try_modes(e, x, y, w, h, cand, nc, 1e300, &mode, &tx);
@@ -1169,7 +1204,8 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
     e.deadzone = cfg.deadzone;
     e.try_halves = cfg.halves;
     e.tx_modes = cfg.tx_modes;
-    e.fast_rank = cfg.fast_rank;
+    e.prune = cfg.effort < 3 && !cfg.base && !cfg.residual && !ctx;
+    e.fast_rank = cfg.fast_rank || e.prune;
     e.rdoq = cfg.rdoq;
     e.hf = cfg.residual || cfg.base || !(cfg.hf_weight > 0) ? 0.0 : cfg.hf_weight;
     /* FREQUENCY STEPS: pictures only, and none a sequence carries (its
