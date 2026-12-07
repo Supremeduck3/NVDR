@@ -3977,6 +3977,26 @@ the ranking favours what PSNR rewards. It is the default now (`effort`
 who want every last decibel should pass. Predicted frames are as
 before.
 
+## The same q, the same bytes
+
+Reported: images looked worse since the perceptual tools went in. They
+did, at the same q: tuned for the eye a step codes 10 to 37% smaller
+(iss_station q24: 16740 -> 10737 bytes), and the bytes saved came out of
+colour, which SSIMULACRA2 and Butteraugli weigh lightly: the station's
+gold panel went grey-blue, the aurora yellower, blotches in the darks.
+At the same bytes the eye tuning wins on every count (iss_station:
+SSIMULACRA2 42.3 -> 58.6, Butteraugli 2.70 -> 1.94, CIELAB colour error
+2.60 -> 2.51), and none of its parts is to blame on its own: without XYB,
+without chroma frequency steps, without aq, or with 4:4:4, the panel
+looks the same at the same bytes (4:4:4 has less colour error, 2.17, but
+loses 2 to 6 SSIMULACRA2, so auto stays).
+
+So the step the eye tuning uses is 13/16 of q (nvdr_encode_mem_ctx()):
+the median, over the nine test and bench photos at q 12, 24 and 40, of
+the step that matches the PSNR tuning's bytes (q24 -> 15 to 23, median
+20). The default q24 now gives about the old bytes (-23% to +19%) with
+SSIMULACRA2 +3 to +23 and Butteraugli 4 to 26% lower on all nine.
+
 ## Decoding faster, the same pixels
 
 Where the C decoder's time goes on the 1920 px test picture (callgrind):

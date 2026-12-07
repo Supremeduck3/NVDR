@@ -1723,6 +1723,20 @@ static int looks_drawn(const NvdrImage* img) {
 int nvdr_encode_mem_ctx(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
                         const NvdrConfig* cfg_in, NvdrHeader* hdr_out, NvdrContext* ctx) {
     NvdrConfig cfg = cfg_in ? *cfg_in : nvdr_default_config();
+    /* The same q, the same bytes. Tuned for the eye (aq, hf_weight,
+     * frequency steps, XYB) a picture at a given step codes 10 to 37%
+     * smaller than tuned for PSNR, and was seen as a loss of quality at
+     * the same q: colour drifting and blotching in dark and saturated
+     * parts (the iss_station panel, bluish where it is gold). At the same
+     * bytes it is better on every count (SSIMULACRA2 +2 to +25, Butteraugli
+     * 3 to 28% lower, CIELAB colour error the same or lower), so the step
+     * is scaled by 13/16, the median over the nine test and bench photos
+     * at q 12, 24 and 40 of the step that matches the PSNR tuning's bytes
+     * (q24 -> 15 to 23, median 20). */
+    if (cfg.aq > 0 || cfg.hf_weight > 0 || cfg.fq_luma || cfg.fq_chroma || cfg.xyb) {
+        int q = (cfg.q * 13 + 8) / 16;
+        cfg.q = q < 1 ? 1 : q;
+    }
     if (ctx || cfg.residual || cfg.base || cfg.tile_q || !img->pixels || (!cfg.palette && !cfg.lossless))
         return encode_picture(out_buf, out_len, img, &cfg, hdr_out, ctx);
     uint8_t* x = NULL; size_t xlen = 0;
