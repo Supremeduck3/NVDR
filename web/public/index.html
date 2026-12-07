@@ -439,6 +439,10 @@ const truncCanvas = document.getElementById('truncCanvas');
 let container = null;   // the full ArrayBuffer of the last encode
 let sourceSize = 0;
 
+/* Text from outside the page (file names, error messages, a program's
+ * output) as HTML that shows it, never runs it. A file can be named
+ * <img src=x onerror=...>.jpg. */
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const setStatus = (text, isError) => {
     statusEl.innerHTML = isError ? `<span class="err">${text}</span>` : text;
 };
@@ -498,7 +502,7 @@ document.getElementById('savePng').onclick = async () => {
     if (!container || !wholeDecode) return;
     const { rgb, header } = wholeDecode;
     try { download(await pngFor(container, rgb, header.width, header.height, pngOptions()), `${stem(containerName)}.png`, 'image/png'); }
-    catch (e) { setStatus(`Não foi possível fazer o PNG: ${e.message}`, true); }
+    catch (e) { setStatus(`Não foi possível fazer o PNG: ${esc(e.message)}`, true); }
 };
 document.getElementById('albumSaveNvda').onclick = () => {
     if (albumBuffer) download(albumBuffer, `${stem(albumName)}.nvda`);
@@ -507,7 +511,7 @@ document.getElementById('albumSavePng').onclick = async () => {
     if (!albumBuffer || !albumFirst) return;
     const { rgb, width, height } = albumFirst;
     try { download(await pngFor(albumBuffer, rgb, width, height, pngOptions()), `${stem(albumName)}.png`, 'image/png'); }
-    catch (e) { setStatus(`Não foi possível fazer o PNG: ${e.message}`, true); }
+    catch (e) { setStatus(`Não foi possível fazer o PNG: ${esc(e.message)}`, true); }
 };
 
 /* --- a whole folder (web/server/server.js /batch, nvdr_batch) ------------------- */
@@ -542,6 +546,7 @@ batchGo.onclick = async () => {
         const res = await fetch('/batch', {
             method: 'POST', signal: batchRun.signal,
             headers: { 'Content-Type': 'application/json',
+                       'x-nvdr-local': '1',   // server.js only obeys its own page
                        'x-q': document.getElementById('iquality').value,
                        'x-mode': document.getElementById('imode').value,
                        'x-fast': document.getElementById('ifast').value,
@@ -575,7 +580,7 @@ batchGo.onclick = async () => {
         }
         batchBar.classList.add(errors ? 'failed' : 'done');
         if (!total) batchBar.firstElementChild.style.width = '100%';
-        batchHud.innerHTML = summary ? summary.replace(/^total: /, 'Pronto: ') : 'Pronto.';
+        batchHud.textContent = summary ? summary.replace(/^total: /, 'Pronto: ') : 'Pronto.';
     } catch (e) {
         batchBar.classList.add('failed');
         batchHud.textContent = batchRun.signal.aborted
@@ -604,7 +609,7 @@ for (const btn of document.querySelectorAll('button.pick')) {
         batchHud.textContent = 'escolha a pasta na janela que abriu…';
         try {
             const res = await fetch('/pick-folder', {
-                method: 'POST',
+                method: 'POST', headers: { 'x-nvdr-local': '1' },
                 body: JSON.stringify({ title: btn.dataset.for === 'batchOut' ? 'Onde salvar' : 'Pasta com as imagens',
                                        start: input.value.trim() || document.getElementById('batchDir').value.trim() })
             });
@@ -661,8 +666,8 @@ async function makeAlbum(files) {
     let response;
     try {
         response = await fetch('/album', { method: 'POST', body: new Blob(parts) });
-    } catch (err) { setStatus(`Falha de rede: ${err.message}`, true); return; }
-    if (!response.ok) { setStatus(`Encoder falhou: ${await response.text()}`, true); return; }
+    } catch (err) { setStatus(`Falha de rede: ${esc(err.message)}`, true); return; }
+    if (!response.ok) { setStatus(`Encoder falhou: ${esc(await response.text())}`, true); return; }
     const buffer = await response.arrayBuffer();
     const report = response.headers.get('X-Encoder-Report');
     albumName = 'album';
@@ -698,7 +703,7 @@ async function showAlbum(buffer, report, original) {
             const wrap = document.createElement('div');
             wrap.className = 'level';
             const solo = alone[name];
-            wrap.innerHTML = `<h3>${i + 1}. ${name.replace(/[<>&]/g, '')}</h3><div class="meta">decodificando…</div>`;
+            wrap.innerHTML = `<h3>${i + 1}. ${esc(name)}</h3><div class="meta">decodificando…</div>`;
             const canvas = document.createElement('canvas');
             wrap.appendChild(canvas);
             albumGrid.appendChild(wrap);
@@ -733,7 +738,7 @@ async function handleFile(file) {
     const ext = dot >= 0 ? file.name.slice(dot).toLowerCase() : '';
     if (!ext) { setStatus('Arquivo sem extensão reconhecível.', true); return; }
 
-    setStatus(`Codificando ${file.name} (${formatBytes(file.size)})…`);
+    setStatus(`Codificando ${esc(file.name)} (${formatBytes(file.size)})…`);
     results.classList.add('hidden');
 
     let response;
@@ -748,12 +753,12 @@ async function handleFile(file) {
             body: file
         });
     } catch (err) {
-        setStatus(`Falha de rede: ${err.message}`, true);
+        setStatus(`Falha de rede: ${esc(err.message)}`, true);
         return;
     }
 
     if (!response.ok) {
-        setStatus(`Encoder falhou: ${await response.text()}`, true);
+        setStatus(`Encoder falhou: ${esc(await response.text())}`, true);
         return;
     }
 
@@ -840,7 +845,7 @@ async function showLevels() {
         : header.version === VERSION_LOSSLESS
         ? ' Sem perda: cada pixel exatamente como no original; as três camadas são a mesma imagem.'
         : '';
-    setStatus(statusEl.textContent + palette +
+    setStatus(esc(statusEl.textContent) + palette +
               ` Decodificado em ${decodeMs.toFixed(0)}ms` +
               (imageDecoder.offThread ? ', fora da página' : '') +
               (result.engine ? `, em ${result.engine}.` : '.'));
@@ -940,6 +945,10 @@ document.addEventListener('nvdr-open-video', async (e) => {
 
 /* --- loading --------------------------------------------------------- */
 const vstatus = $('vstatus');
+/* Text from outside the page (file names, error messages, a program's
+ * output) as HTML that shows it, never runs it. A file can be named
+ * <img src=x onerror=...>.jpg. */
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const setStatus = (html, err) => { vstatus.innerHTML = err ? `<span class="err">${html}</span>` : html; };
 
 const vdrop = $('vdrop'), vfile = $('vfile');
@@ -975,7 +984,7 @@ async function loadFile(file) {
     $('vresults').classList.add('hidden');
     const t0 = performance.now();
     const timer = setInterval(() => setStatus(
-        `Enviando ${file.name} (${formatBytes(file.size)}) — o servidor extrai os quadros e ` +
+        `Enviando ${esc(file.name)} (${formatBytes(file.size)}) — o servidor extrai os quadros e ` +
         `codifica… ${((performance.now() - t0) / 1000).toFixed(0)} s`), 500);
 
     let response;
@@ -996,12 +1005,12 @@ async function loadFile(file) {
         });
     } catch (err) {
         clearInterval(timer);
-        setStatus(`Falha de rede: ${err.message}`, true);
+        setStatus(`Falha de rede: ${esc(err.message)}`, true);
         return;
     }
     clearInterval(timer);
     if (!response.ok) {
-        setStatus(await response.text(), true);
+        setStatus(esc(await response.text()), true);
         return;
     }
     const encoded = response.headers.get('X-Encoder-Report');
@@ -1061,7 +1070,7 @@ function openSequence(buffer, name, sourceSize, report, seconds) {
 
     const bitrate = buffer.byteLength * 8 * info.fps / Math.max(1, frames.length) / 1000;
     setStatus(
-        `<b>${name}</b> · ${info.width}×${info.height} · ${frames.length} quadros a ${info.fps} fps ` +
+        `<b>${esc(name)}</b> · ${info.width}×${info.height} · ${frames.length} quadros a ${info.fps} fps ` +
         `(${intra} intra, ${bi} B) · ${formatBytes(buffer.byteLength)} ≈ ${bitrate.toFixed(0)} kbit/s` +
         (sound ? ' · com som' : ' · sem som') +
         ` · decodificado em ${wasmActive() ? 'WebAssembly' : 'JavaScript'}${videoWorker.offThread ? ', fora da página' : ''}` +
@@ -1081,7 +1090,7 @@ $('vsavePng').onclick = async () => {
     const rgb = new Uint8Array(c.width * c.height * 3);
     for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) { rgb[j] = rgba[i]; rgb[j + 1] = rgba[i + 1]; rgb[j + 2] = rgba[i + 2]; }
     try { download(await pngFor(seq.buffer, rgb, c.width, c.height, pngOptions()), `${vstem(seq.name)}.png`, 'image/png'); }
-    catch (e) { setStatus(`Não foi possível fazer o PNG: ${e.message}`, true); }
+    catch (e) { setStatus(`Não foi possível fazer o PNG: ${esc(e.message)}`, true); }
 };
 
 function setKept(bytes) {
