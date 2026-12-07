@@ -66,8 +66,8 @@ static const int8_t TAPS_C[NVDR_ALF_TAPS_C][2] = {
  * block) at which each level starts. */
 static const int ACT_AT[4] = { 3, 8, 16, 32 };
 
-static int clamp_u8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
-static int clip_to(int v, int b) { return v < -b ? -b : (v > b ? b : v); }
+static inline int clamp_u8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
+static inline int clip_to(int v, int b) { return v < -b ? -b : (v > b ? b : v); }
 
 /* ------------------------------------------------------------------ bits */
 
@@ -198,33 +198,76 @@ static int unit_on(const NvdrRestoreComp* rc, int ux, int uy) {
     return (rc->unit_bits[b >> 3] >> (7 - (b & 7))) & 1;
 }
 
-/* One pixel through filter `c`, reading the padded plane at `r`. */
-static int filter_px(const uint8_t* r, int s, const int8_t* c, const int8_t (*taps)[2], int n, int b) {
-    int x = r[0], sum = 0;
-    for (int t = 0; t < n; t++) {
-        int o = taps[t][1] * s + taps[t][0];
-        sum += c[t] * (clip_to(r[o] - x, b) + clip_to(r[-o] - x, b));
-    }
-    return clamp_u8(x + ((sum + 64) >> NVDR_ALF_SHIFT));
+/* A 4x4 block through filter `c`: for each pixel x, x plus the sum
+ * over taps t of c[t] times the clipped differences to its two pixels at
+ * offset off[t], rounded in 128ths. The taps' offsets are worked out
+ * once and the four pixels of a row summed side by side, as four 32-bit
+ * lanes (SSE2, NEON or WebAssembly's SIMD, by the compiler's vector
+ * types): integers, so the same pixels as one at a time. */
+#if defined(__GNUC__) || defined(__clang__)
+typedef int alf_v4 __attribute__((vector_size(16)));
+typedef uint8_t alf_b4 __attribute__((vector_size(4)));
+static inline alf_v4 alf_ld4(const uint8_t* p) {
+    alf_b4 b;
+    memcpy(&b, p, 4);
+    return __builtin_convertvector(b, alf_v4);
 }
+static inline alf_v4 alf_clip(alf_v4 v, alf_v4 lo, alf_v4 hi) {
+    alf_v4 m = v < lo;
+    v = (m & lo) | (~m & v);
+    m = v > hi;
+    return (m & hi) | (~m & v);
+}
+static inline __attribute__((always_inline)) void alf_block(const uint8_t* q, int s, const int* off, const int8_t* c,
+                                                            int b, uint8_t* out, int os, const int n) {
+    const alf_v4 hi = { b, b, b, b }, lo = -hi, zero = { 0, 0, 0, 0 }, max = { 255, 255, 255, 255 };
+    const alf_v4 half = { 64, 64, 64, 64 };
+    for (int j = 0; j < 4; j++) {
+        const uint8_t* r = q + (size_t)j * s;
+        alf_v4 x = alf_ld4(r), sum = zero;
+        for (int t = 0; t < n; t++) {
+            int o = off[t];
+            alf_v4 ct = { c[t], c[t], c[t], c[t] };
+            sum += ct * (alf_clip(alf_ld4(r + o) - x, lo, hi) + alf_clip(alf_ld4(r - o) - x, lo, hi));
+        }
+        alf_v4 v = alf_clip(x + ((sum + half) >> NVDR_ALF_SHIFT), zero, max);
+        alf_b4 bytes = __builtin_convertvector(v, alf_b4);
+        memcpy(out + (size_t)j * os, &bytes, 4);
+    }
+}
+#else
+static void alf_block(const uint8_t* q, int s, const int* off, const int8_t* c,
+                      int b, uint8_t* out, int os, const int n) {
+    for (int j = 0; j < 4; j++) {
+        const uint8_t* r = q + (size_t)j * s;
+        for (int i = 0; i < 4; i++) {
+            int x = r[i], sum = 0;
+            for (int t = 0; t < n; t++) sum += c[t] * (clip_to(r[i + off[t]] - x, b) + clip_to(r[i - off[t]] - x, b));
+            out[(size_t)j * os + i] = (uint8_t)clamp_u8(x + ((sum + 64) >> NVDR_ALF_SHIFT));
+        }
+    }
+}
+#endif
 
-/* Filters every 4x4 block of the units that are on, from `q` (padded)
- * into `out`. */
+
 static void alf_run(const NvdrRestoreComp* rc, int comp, const uint8_t* q, uint8_t* out,
                     const NvdrRestorePlane* g) {
     int s = g->pw + 2 * PAD, b = CLIP[rc->clip];
     int n = comp == 0 ? NVDR_ALF_TAPS_Y : NVDR_ALF_TAPS_C;
     const int8_t (*taps)[2] = comp == 0 ? TAPS_Y : TAPS_C;
-    for (int y = 0; y < g->ph; y += 4)
-        for (int x = 0; x < g->pw; x += 4) {
+    int off[NVDR_ALF_TAPS_Y];
+    for (int t = 0; t < n; t++) off[t] = taps[t][1] * s + taps[t][0];
+    for (int y = 0; y < g->ph; y += 4) {
+        int x = 0;
+        for (; x < g->pw; x += 4) {
             if (!unit_on(rc, x / g->unit, y / g->unit)) continue;
             const int8_t* c = rc->coef[comp == 0 ? rc->classmap[block_class(q, s, x, y)] : 0];
-            for (int j = 0; j < 4; j++) {
-                const uint8_t* r = q + (size_t)(y + j + PAD) * s + x + PAD;
-                uint8_t* o = out + (size_t)(y + j) * g->pw + x;
-                for (int i = 0; i < 4; i++) o[i] = (uint8_t)filter_px(r + i, s, c, taps, n, b);
-            }
+            const uint8_t* r = q + (size_t)(y + PAD) * s + x + PAD;
+            uint8_t* o = out + (size_t)y * g->pw + x;
+            if (comp == 0) alf_block(r, s, off, c, b, o, g->pw, NVDR_ALF_TAPS_Y);
+            else alf_block(r, s, off, c, b, o, g->pw, NVDR_ALF_TAPS_C);
         }
+    }
 }
 
 int nvdr_restore_apply(const NvdrRestoreComp* rc, int comp, uint8_t* plane, const NvdrRestorePlane* g) {
