@@ -105,3 +105,91 @@ NVDR c8033d9d6640, libavif 1.4.0, libjxl 0.11.2, libwebp 1.6.0, libjpeg-turbo 3.
 | webp | 0.11 | 0.007 |
 | jpeg | 0.01 | 0.003 |
 
+
+## Kodak (24 pictures, 768 x 512)
+
+Run by a separate session on NVDR ebec847 (the same codec as now) with
+the quality ranges of that commit, a little narrower than today's
+(NVDR q 8 to 60, AVIF 30 to 93): the curves still cover the intervals.
+CLIC 2020 has not been run yet.
+
+
+
+NVDR ebec84761fcf, libavif 1.4.0, libjxl 0.11.2, libwebp 1.6.0, libjpeg-turbo 3.1.3/8.0; one thread each.
+
+
+**BD-rate against avif, ssimulacra2 50 to 85** (mean over pictures; median; pictures where it needs fewer bytes)
+
+| codec | mean | median | fewer bytes |
+|---|---|---|---|
+| nvdr | +21.4% | +20.1% | 0/24 |
+| nvdr-dir | +3.4% | +4.2% | 7/24 |
+| nvdr-psnr | +19.6% | +19.0% | 0/24 |
+| avif420 | +2.5% | +2.2% | 0/24 |
+| jxl | +20.0% | +16.6% | 0/24 |
+| webp | +36.1% | +35.9% | 0/24 |
+| jpeg | +66.0% | +61.1% | 0/24 |
+
+**BD-rate against avif, butteraugli 0.8 to 3** (mean over pictures; median; pictures where it needs fewer bytes)
+
+| codec | mean | median | fewer bytes |
+|---|---|---|---|
+| nvdr | +5.4% | +4.2% | 5/24 |
+| nvdr-dir | -6.8% | -7.9% | 21/24 |
+| nvdr-psnr | +11.3% | +10.5% | 0/24 |
+| avif420 | -0.8% | -1.1% | 17/24 |
+| jxl | +10.8% | +8.9% | 0/24 |
+| webp | +21.1% | +19.4% | 0/24 |
+| jpeg | +53.3% | +49.8% | 0/24 |
+
+**BD-rate against avif, psnr_y 30 to 42** (mean over pictures; median; pictures where it needs fewer bytes)
+
+| codec | mean | median | fewer bytes |
+|---|---|---|---|
+| nvdr | +17.1% | +16.9% | 0/24 |
+| nvdr-dir | -7.9% | -8.2% | 22/24 |
+| nvdr-psnr | -14.8% | -15.3% | 24/24 |
+| avif420 | -3.7% | -3.5% | 24/24 |
+| jxl | +34.9% | +29.0% | 0/24 |
+| webp | +17.3% | +16.8% | 0/24 |
+| jpeg | +81.3% | +79.7% | 0/24 |
+
+**Bits per pixel to reach ssimulacra2 60, 70, 80** (geometric mean over the pictures every codec reaches it on; their number in brackets, so columns over different pictures do not compare)
+
+| codec | 60 (24) | 70 (24) | 80 (23) |
+|---|---|---|---|
+| nvdr | 0.586 | 0.840 | 1.381 |
+| nvdr-dir | 0.501 | 0.719 | 1.168 |
+| nvdr-psnr | 0.591 | 0.833 | 1.303 |
+| avif | 0.486 | 0.694 | 1.127 |
+| avif420 | 0.497 | 0.711 | 1.164 |
+| jxl | 0.597 | 0.832 | 1.293 |
+| webp | 0.672 | 0.940 | 1.480 |
+| jpeg | 0.820 | 1.129 | 1.767 |
+
+**Bits per pixel to reach butteraugli 2.5, 1.5, 1** (geometric mean over the pictures every codec reaches it on; their number in brackets, so columns over different pictures do not compare)
+
+| codec | 2.5 (24) | 1.5 (24) | 1 (9) |
+|---|---|---|---|
+| nvdr | 0.467 | 0.956 | 2.059 |
+| nvdr-dir | 0.409 | 0.855 | 1.926 |
+| nvdr-psnr | 0.496 | 1.004 | 2.136 |
+| avif | 0.438 | 0.903 | 2.071 |
+| avif420 | 0.435 | 0.893 | 2.090 |
+| jxl | 0.510 | 0.984 | 2.011 |
+| webp | 0.545 | 1.091 | 2.251 |
+| jpeg | 0.690 | 1.354 | 2.813 |
+
+**Seconds per megapixel, one thread** (median over pictures and qualities)
+
+| codec | encode | decode |
+|---|---|---|
+| nvdr | 0.62 | 0.085 |
+| nvdr-dir | 22.35 | 0.083 |
+| nvdr-psnr | 23.56 | 0.071 |
+| avif | 3.21 | 0.016 |
+| avif420 | 2.58 | 0.014 |
+| jxl | 0.36 | 0.026 |
+| webp | 0.18 | 0.009 |
+| jpeg | 0.01 | 0.004 |
+
