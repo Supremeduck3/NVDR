@@ -66,7 +66,7 @@ static int is_image(const char* name) {
 }
 
 /* strdup(), which C11 does not have. */
-static char* dup(const char* a) {
+static char* str_dup(const char* a) {
     size_t n = strlen(a) + 1;
     char* s = (char*)malloc(n);
     if (s) memcpy(s, a, n);
@@ -103,7 +103,7 @@ static int is_dir(const char* path) {
 /* The folder's images, and with `deep` its folders' (but not `skip`, the
  * out-folder when it is inside), as paths relative to `root`. */
 static int walk(const char* root, const char* rel, const char* skip, int deep, List* L) {
-    char* dir = rel[0] ? join(root, rel) : dup(root);
+    char* dir = rel[0] ? join(root, rel) : str_dup(root);
     if (!dir) return -1;
     DIR* d = opendir(dir);
     if (!d) { free(dir); return -1; }
@@ -111,7 +111,7 @@ static int walk(const char* root, const char* rel, const char* skip, int deep, L
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.') continue;
         char* full = join(dir, e->d_name);
-        char* r = rel[0] ? join(rel, e->d_name) : dup(e->d_name);
+        char* r = rel[0] ? join(rel, e->d_name) : str_dup(e->d_name);
         if (!full || !r) { free(full); free(r); break; }
         if (is_dir(full)) {
             if (deep && strcmp(full, skip) != 0) walk(root, r, skip, deep, L);
@@ -140,7 +140,7 @@ static int cmp_item(const void* a, const void* b) {
 
 /* rel without its extension: "a/foto.jpg" -> "a/foto". */
 static char* stem(const char* rel) {
-    char* s = dup(rel);
+    char* s = str_dup(rel);
     if (!s) return NULL;
     char *dot = strrchr(s, '.'), *slash = strrchr(s, '/');
     if (dot && (!slash || dot > slash)) *dot = 0;
@@ -149,7 +149,7 @@ static char* stem(const char* rel) {
 
 /* Every folder on the way to `path` (a file's path), made. */
 static void make_parents(const char* path) {
-    char* p = dup(path);
+    char* p = str_dup(path);
     if (!p) return;
     for (char* c = p + 1; *c; c++) {
         if (*c != '/') continue;
@@ -215,7 +215,12 @@ static void usage(const char* a0) {
         "                   modes of a leaf, ranked without RDOQ: about 3.5 times\n"
         "                   faster, ~1%% bigger\n"
         "  --grain M        off (default), auto or on, as nvdr_encode's\n"
-        "  --chroma M       auto (default), 420 or 444, as nvdr_encode's\n", a0);
+        "  --chroma M       auto (default), 420 or 444, as nvdr_encode's\n"
+        "  with --as png or both, the preview as nvdr_png makes it:\n"
+        "  --preview N      its longer side at most, in pixels (0 whole)\n"
+        "  --budget F       shrunk until it costs at most F times the NVDR file\n"
+        "                   (0 keeps --preview's size)\n"
+        "  --dither N       percent of the colour error diffused (0 none)\n", a0);
 }
 
 int main(int argc, char** argv) {
@@ -233,6 +238,7 @@ int main(int argc, char** argv) {
     cfg.fq_luma = cfg.fq_chroma = NVDR_FQ_DEFAULT;
     cfg.xyb = 1;
     cfg.directional = 1;
+    NvdrPngOptions po = nvdr_png_options();
     int first = 2;
     if (argc > 2 && argv[2][0] != '-') { out_root = argv[2]; first = 3; }
     for (int i = first; i < argc; i++) {
@@ -263,7 +269,10 @@ int main(int argc, char** argv) {
             else if (!strcmp(v, "444")) cfg.chroma420 = NVDR_CHROMA_444;
             else if (!strcmp(v, "auto")) cfg.chroma420 = NVDR_CHROMA_AUTO;
             else { fprintf(stderr, "--chroma takes auto, 420 or 444\n"); return 2; }
-        } else { fprintf(stderr, "unknown option '%s'\n", argv[i]); usage(argv[0]); return 2; }
+        } else if (!strcmp(argv[i], "--preview") && i + 1 < argc) po.side = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--budget") && i + 1 < argc) po.budget = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--dither") && i + 1 < argc) po.dither = atoi(argv[++i]);
+        else { fprintf(stderr, "unknown option '%s'\n", argv[i]); usage(argv[0]); return 2; }
     }
     if (!is_dir(root)) { fprintf(stderr, "'%s' is not a folder\n", root); return 1; }
     char* def_out = out_root ? NULL : join(root, "nvdr");
@@ -286,7 +295,7 @@ int main(int argc, char** argv) {
             clash = t && s && !strcmp(s, t);
             free(t);
         }
-        char* base = clash ? dup(L.items[i].rel) : s;
+        char* base = clash ? str_dup(L.items[i].rel) : s;
         if (clash) free(s);
         L.items[i].out = base ? join(out_root, base) : NULL;
         free(base);
@@ -359,7 +368,6 @@ int main(int argc, char** argv) {
                         if (part) { memcpy(part, tmp, n); memcpy(part + n, ".part", 6); }
                         ok = part && nvdr_decode_mem(buf, len, -1, &dec, &h, &di) == 0;
                         if (ok) {
-                            NvdrPngOptions po = nvdr_png_options();
                             ok = nvdr_png_write(part, buf, len, &dec, &po, &r) == 0;
                             nvdr_image_free(&dec);
                             remove(pn);
