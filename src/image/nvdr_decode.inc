@@ -13,6 +13,29 @@
  */
 static void upsample_plane(const uint8_t* src, const Canvas* cc, uint8_t* dst, int dpw, int w, int h) {
     int cw = cc->w, ch = cc->h;
+    /* 9 r0[cx] + 3 r0[ox] + 3 r1[cx] + r1[ox] is 3 col[cx] + col[ox],
+     * col being 3 r0 + r1 down each column: the columns once per row,
+     * then across, the edges held (the same integers, in two simple
+     * loops the compiler vectorises). */
+    int* col = (int*)malloc(sizeof(int) * ((size_t)cw + 2));
+    if (!col) {   /* the same sums, pixel by pixel */
+        for (int y = 0; y < h; y++) {
+            int cy = y >> 1, oy = (y & 1) ? cy + 1 : cy - 1;
+            if (oy < 0) oy = 0;
+            if (oy >= ch) oy = ch - 1;
+            const uint8_t* r0 = src + (size_t)cy * cc->pw;
+            const uint8_t* r1 = src + (size_t)oy * cc->pw;
+            uint8_t* out = dst + (size_t)y * dpw;
+            for (int x = 0; x < w; x++) {
+                int cx = x >> 1, ox = (x & 1) ? cx + 1 : cx - 1;
+                if (ox < 0) ox = 0;
+                if (ox >= cw) ox = cw - 1;
+                out[x] = (uint8_t)((9 * r0[cx] + 3 * r0[ox] + 3 * r1[cx] + r1[ox] + 8) >> 4);
+            }
+        }
+        return;
+    }
+    int* c = col + 1;
     for (int y = 0; y < h; y++) {
         int cy = y >> 1, oy = (y & 1) ? cy + 1 : cy - 1;
         if (oy < 0) oy = 0;
@@ -20,13 +43,16 @@ static void upsample_plane(const uint8_t* src, const Canvas* cc, uint8_t* dst, i
         const uint8_t* r0 = src + (size_t)cy * cc->pw;
         const uint8_t* r1 = src + (size_t)oy * cc->pw;
         uint8_t* out = dst + (size_t)y * dpw;
-        for (int x = 0; x < w; x++) {
-            int cx = x >> 1, ox = (x & 1) ? cx + 1 : cx - 1;
-            if (ox < 0) ox = 0;
-            if (ox >= cw) ox = cw - 1;
-            out[x] = (uint8_t)((9 * r0[cx] + 3 * r0[ox] + 3 * r1[cx] + r1[ox] + 8) >> 4);
+        for (int k = 0; k < cw; k++) c[k] = 3 * r0[k] + r1[k];
+        c[-1] = c[0]; c[cw] = c[cw - 1];
+        int pairs = w >> 1;
+        for (int k = 0; k < pairs; k++) {
+            out[2 * k] = (uint8_t)((3 * c[k] + c[k - 1] + 8) >> 4);
+            out[2 * k + 1] = (uint8_t)((3 * c[k] + c[k + 1] + 8) >> 4);
         }
+        if (w & 1) out[w - 1] = (uint8_t)((3 * c[pairs] + c[pairs - 1] + 8) >> 4);
     }
+    free(col);
 }
 
 

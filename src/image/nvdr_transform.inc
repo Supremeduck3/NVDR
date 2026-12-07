@@ -464,7 +464,9 @@ static const int32_t XYB_TO_SRGB[255] = {
 /* Where to start looking in XYB_TO_SRGB, by linear light >> 12: the
  * codes below the bucket's floor. Built from the table alone, in integers. */
 static uint8_t xyb_first[4097];
+static void xyb_cubes_build(void);
 static void xyb_first_build(void) {
+    xyb_cubes_build();
     int v = 0;
     for (int k = 0; k <= 4096; k++) {
         while (v < 255 && XYB_TO_SRGB[v] <= (int32_t)k << 12) v++;
@@ -475,11 +477,24 @@ static int xyb_cube(int64_t v) {   /* (v / 2^24)^3, minus the bias, in 2^24 */
     if (v < 0) v = 0;
     return (int)((((v * v) >> 24) * v >> 24) - 63637);
 }
+/* L, M and S cubed for every pair of plane values, made once by the
+ * formulas below (xyb_cubes_build()): three tables of 65536, where each
+ * pixel otherwise took three 64-bit cubes. */
+static int32_t xyb_cube_l[256 * 256], xyb_cube_m[256 * 256], xyb_cube_s[256 * 256];
+static void xyb_cubes_build(void) {
+    const int64_t one = (int64_t)1 << 24, c0 = 2616477;   /* cbrt(bias) */
+    for (int y = 0; y < 256; y++) {
+        int64_t Y = y * one / XYB_KY;
+        for (int v = 0; v < 256; v++) {
+            int64_t X = (v - 128) * one / XYB_KX, B = Y + (v - 128) * one / XYB_KB;
+            xyb_cube_l[y * 256 + v] = xyb_cube(Y + X + c0);
+            xyb_cube_m[y * 256 + v] = xyb_cube(Y - X + c0);
+            xyb_cube_s[y * 256 + v] = xyb_cube(B + c0);
+        }
+    }
+}
 static void xyb_to_rgb(int y, int x, int b, unsigned char* p) {
-    const int64_t one = (int64_t)1 << 24;
-    int64_t Y = y * one / XYB_KY, X = (x - 128) * one / XYB_KX;
-    int64_t B = Y + (b - 128) * one / XYB_KB, c0 = 2616477;   /* cbrt(bias) */
-    int64_t L = xyb_cube(Y + X + c0), M = xyb_cube(Y - X + c0), S = xyb_cube(B + c0);
+    int64_t L = xyb_cube_l[y * 256 + x], M = xyb_cube_m[y * 256 + x], S = xyb_cube_s[y * 256 + b];
     /* the inverse of the opsin absorbance matrix, in 2^16 */
     int64_t lin[3] = { (722965 * L - 646640 * M - 10789 * S) >> 16,
                        (-213264 * L + 289589 * M - 10789 * S) >> 16,
