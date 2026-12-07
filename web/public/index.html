@@ -542,6 +542,7 @@ batchGo.onclick = async () => {
         const res = await fetch('/batch', {
             method: 'POST', signal: batchRun.signal,
             headers: { 'Content-Type': 'application/json',
+                       'x-nvdr-local': '1',   // server.js only obeys its own page
                        'x-q': document.getElementById('iquality').value,
                        'x-mode': document.getElementById('imode').value,
                        'x-fast': document.getElementById('ifast').value,
@@ -604,7 +605,7 @@ for (const btn of document.querySelectorAll('button.pick')) {
         batchHud.textContent = 'escolha a pasta na janela que abriu…';
         try {
             const res = await fetch('/pick-folder', {
-                method: 'POST',
+                method: 'POST', headers: { 'x-nvdr-local': '1' },
                 body: JSON.stringify({ title: btn.dataset.for === 'batchOut' ? 'Onde salvar' : 'Pasta com as imagens',
                                        start: input.value.trim() || document.getElementById('batchDir').value.trim() })
             });
