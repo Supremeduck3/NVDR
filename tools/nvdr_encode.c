@@ -47,9 +47,13 @@ static void usage(const char* argv0) {
         "                   are encoded side by side, one per core (auto, the\n"
         "                   default: about sixteen slices by the picture's height,\n"
         "                   about 2x faster and 1%% larger; 0 for none)\n"
-        "  --fast           with --directional, try the other transform types only on\n"
-        "                   the two cheapest modes of a leaf and rank them without\n"
-        "                   RDOQ (about 3.5x faster, ~1%% bigger)\n"
+        "  --effort N       with --directional, how hard the leaves' modes and\n"
+        "                   transform types are searched: 2 (the default) prunes\n"
+        "                   where it costs nothing, 2.4x faster than 3, which tries\n"
+        "                   everything (2 is 0.3 to 1%% smaller by SSIMULACRA2 and\n"
+        "                   Butteraugli, 2%% bigger by PSNR)\n"
+        "  --fast           with --directional, also try the other transform types\n"
+        "                   only on the two cheapest modes of a leaf\n"
         "  --tx-modes N     the same with N modes (0, the default: all of them)\n"
         "  --no-extras      leave out the source's transparency and colour profile,\n"
         "                   which otherwise go after the layers\n"
@@ -147,6 +151,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--no-adaptive-tx")) cfg.adaptive_tx = 0;
         else if (!strcmp(argv[i], "--no-halves")) cfg.halves = 0;
         else if (!strcmp(argv[i], "--fast")) { cfg.tx_modes = 2; cfg.fast_rank = 1; }
+        else if (!strcmp(argv[i], "--effort") && i + 1 < argc) cfg.effort = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--slices") && i + 1 < argc) {
             const char* v = argv[++i];
             cfg.slices = !strcmp(v, "auto") ? NVDR_SLICES_AUTO : atoi(v);

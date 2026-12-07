@@ -284,6 +284,13 @@ comparações antigas mediram). Passo por frequência e XYB são o
 contêiner 22 (23 numa imagem pequena), que decodificadores anteriores
 recusam; com `--fq 0 --no-xyb` o arquivo volta a ser 19.
 
+**Esforço.** No modo `--directional`, o codificador testa para cada
+bloco vários modos de previsão e tipos de transformada. Com `--effort 2`
+(o padrão) ele descarta cedo os que não vão ganhar: 2,4 vezes mais rápido
+que `--effort 3`, que testa tudo, e no SSIMULACRA2 e no Butteraugli o
+arquivo sai até 1% menor (no PSNR, 1 a 2% maior). `--fast` corta mais
+ainda.
+
 **Paleta e sem perda.** Desenho, gráfico, captura de tela, ícone,
 código: o que é desenhado pode sair sem perda nenhuma (o PSNR aparece
 como 99 dB, que é como o decoder escreve "idêntico"):

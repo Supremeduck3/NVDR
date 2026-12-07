@@ -211,9 +211,9 @@ static void usage(const char* a0) {
         "                   lose packets and for the cores (auto by height, the\n"
         "                   default; 0 none)\n"
         "  --q N            quantiser step (default 24; smaller is better and larger)\n"
-        "  --fast           try the other transform types only on the two cheapest\n"
-        "                   modes of a leaf, ranked without RDOQ: about 3.5 times\n"
-        "                   faster, ~1%% bigger\n"
+        "  --effort N       2 (default) or 3, as nvdr_encode's\n"
+        "  --fast           also try the other transform types only on the two\n"
+        "                   cheapest modes of a leaf\n"
         "  --grain M        off (default), auto or on, as nvdr_encode's\n"
         "  --chroma M       auto (default), 420 or 444, as nvdr_encode's\n"
         "  with --as png or both, the preview as nvdr_png makes it:\n"
@@ -252,6 +252,7 @@ int main(int argc, char** argv) {
         }
         else if (!strcmp(argv[i], "--q") && i + 1 < argc) cfg.q = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--fast")) { cfg.tx_modes = 2; cfg.fast_rank = 1; }
+        else if (!strcmp(argv[i], "--effort") && i + 1 < argc) cfg.effort = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--as") && i + 1 < argc) {
             const char* v = argv[++i];
             as_nvdr = !strcmp(v, "nvdr") || !strcmp(v, "both");

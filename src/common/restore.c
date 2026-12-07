@@ -66,7 +66,6 @@ static const int8_t TAPS_C[NVDR_ALF_TAPS_C][2] = {
  * block) at which each level starts. */
 static const int ACT_AT[4] = { 3, 8, 16, 32 };
 
-static inline int clamp_u8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 static inline int clip_to(int v, int b) { return v < -b ? -b : (v > b ? b : v); }
 
 /* ------------------------------------------------------------------ bits */
@@ -236,6 +235,7 @@ static inline __attribute__((always_inline)) void alf_block(const uint8_t* q, in
     }
 }
 #else
+static int clamp_u8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 static void alf_block(const uint8_t* q, int s, const int* off, const int8_t* c,
                       int b, uint8_t* out, int os, const int n) {
     for (int j = 0; j < 4; j++) {

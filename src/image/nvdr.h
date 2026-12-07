@@ -130,6 +130,11 @@ typedef struct {
      * on PSNR-Y and 0.4% on PSNR-RGB, 35% faster without it for 0.5% and
      * 0.8%. --fast sets it. */
     int   fast_rank;
+    /* How hard a picture coded on its own (a still, a sequence's intra
+     * frame) searches its leaves' modes and transform types: 3 tries
+     * them all as before; 2, the default, prunes where it costs nothing
+     * (see SEARCH EFFORT in nvdr_encode.inc), about 2.4 times faster. */
+    int   effort;
     /* lambda = lambda_k * q^2, the slope the split decision weighs bits
      * against squared error at. */
     float lambda_k;
