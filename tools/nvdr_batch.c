@@ -66,7 +66,7 @@ static int is_image(const char* name) {
 }
 
 /* strdup(), which C11 does not have. */
-static char* dup(const char* a) {
+static char* str_dup(const char* a) {
     size_t n = strlen(a) + 1;
     char* s = (char*)malloc(n);
     if (s) memcpy(s, a, n);
@@ -103,7 +103,7 @@ static int is_dir(const char* path) {
 /* The folder's images, and with `deep` its folders' (but not `skip`, the
  * out-folder when it is inside), as paths relative to `root`. */
 static int walk(const char* root, const char* rel, const char* skip, int deep, List* L) {
-    char* dir = rel[0] ? join(root, rel) : dup(root);
+    char* dir = rel[0] ? join(root, rel) : str_dup(root);
     if (!dir) return -1;
     DIR* d = opendir(dir);
     if (!d) { free(dir); return -1; }
@@ -111,7 +111,7 @@ static int walk(const char* root, const char* rel, const char* skip, int deep, L
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.') continue;
         char* full = join(dir, e->d_name);
-        char* r = rel[0] ? join(rel, e->d_name) : dup(e->d_name);
+        char* r = rel[0] ? join(rel, e->d_name) : str_dup(e->d_name);
         if (!full || !r) { free(full); free(r); break; }
         if (is_dir(full)) {
             if (deep && strcmp(full, skip) != 0) walk(root, r, skip, deep, L);
@@ -140,7 +140,7 @@ static int cmp_item(const void* a, const void* b) {
 
 /* rel without its extension: "a/foto.jpg" -> "a/foto". */
 static char* stem(const char* rel) {
-    char* s = dup(rel);
+    char* s = str_dup(rel);
     if (!s) return NULL;
     char *dot = strrchr(s, '.'), *slash = strrchr(s, '/');
     if (dot && (!slash || dot > slash)) *dot = 0;
@@ -149,7 +149,7 @@ static char* stem(const char* rel) {
 
 /* Every folder on the way to `path` (a file's path), made. */
 static void make_parents(const char* path) {
-    char* p = dup(path);
+    char* p = str_dup(path);
     if (!p) return;
     for (char* c = p + 1; *c; c++) {
         if (*c != '/') continue;
@@ -295,7 +295,7 @@ int main(int argc, char** argv) {
             clash = t && s && !strcmp(s, t);
             free(t);
         }
-        char* base = clash ? dup(L.items[i].rel) : s;
+        char* base = clash ? str_dup(L.items[i].rel) : s;
         if (clash) free(s);
         L.items[i].out = base ? join(out_root, base) : NULL;
         free(base);

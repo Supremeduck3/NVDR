@@ -5,12 +5,14 @@
 # here needs a GPU, and nothing here should start needing one.
 
 CC      = gcc
-# OpenMP parallelises the sequence encoder's block motion search, which is
-# per-block and shares nothing. Without it the pragmas are ignored and the
-# build still works.
-OPENMP  = $(shell $(CC) -fopenmp -E - < /dev/null > /dev/null 2>&1 && echo -fopenmp)
 # The sources by part: shared, still pictures, sequences, albums.
 INC     = -Isrc/common -Isrc/image -Isrc/video -Isrc/album -Ithird_party
+# OpenMP parallelises the sequence encoder's block motion search, which is
+# per-block and shares nothing. Without it the pragmas are ignored and the
+# build still works. Asked once (:=), by whether -fopenmp defines _OPENMP
+# on a header of ours: no /dev/null and no stdin, so it works from cmd.exe
+# as well.
+OPENMP := $(if $(findstring _OPENMP,$(shell $(CC) -fopenmp -dM -E $(INC) src/common/entropy.h 2>&1)),-fopenmp)
 CFLAGS  = -std=c11 -O3 -Wall -Wextra -Wno-unused-parameter $(INC) $(OPENMP)
 LDLIBS  = -lm -lz
 
