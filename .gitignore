@@ -49,3 +49,6 @@ fuzz_last_input.bin
 /output/
 /samples/
 /scripts/
+
+# The benchmark on tests/images, a quick check while tuning (bench.py run tests)
+bench/results/tests.json
