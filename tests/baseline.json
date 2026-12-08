@@ -1,10 +1,10 @@
 {
   "<album fotos>": {
-    "bytes": 63764,
+    "bytes": 77640,
     "psnr": 0.0
   },
   "<album rajada>": {
-    "bytes": 4417,
+    "bytes": 5371,
     "psnr": 0.0
   },
   "<sequence default>": {
@@ -24,27 +24,27 @@
     "psnr": 99.0
   },
   "degrade.ppm": {
-    "bytes": 322,
-    "psnr": 46.19
+    "bytes": 341,
+    "psnr": 46.41
   },
   "iss_aurora.jpg": {
-    "bytes": 5206,
-    "psnr": 33.83
+    "bytes": 6387,
+    "psnr": 34.14
   },
   "iss_clouds.jpg": {
-    "bytes": 2625,
-    "psnr": 31.25
+    "bytes": 3427,
+    "psnr": 31.32
   },
   "iss_soyuz.jpg": {
-    "bytes": 6230,
-    "psnr": 32.48
+    "bytes": 7369,
+    "psnr": 32.88
   },
   "iss_station.jpg": {
-    "bytes": 10754,
-    "psnr": 31.93
+    "bytes": 12897,
+    "psnr": 32.62
   },
   "iss_station_1920.jpg": {
-    "bytes": 39604,
-    "psnr": 33.19
+    "bytes": 48245,
+    "psnr": 33.66
   }
 }

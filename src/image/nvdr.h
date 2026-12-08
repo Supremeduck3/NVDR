@@ -89,7 +89,9 @@ double nvdr_psnr(const NvdrImage* a, const NvdrImage* b);
 typedef struct {
     /* Quantiser step for luma, in orthonormal DCT units. It is the one
      * quality knob: halving it costs roughly twice the bytes and buys
-     * about 5 dB. */
+     * about 5 dB. Tuned for the eye (aq, hf_weight, fq_*, xyb) the step
+     * used is 13/16 of it, so a q gives about the bytes it gives tuned
+     * for PSNR (nvdr_encode_mem_ctx()). */
     int   q;
     /* Chroma's step relative to luma's. */
     float chroma_q;
