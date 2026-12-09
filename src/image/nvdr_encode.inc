@@ -1167,6 +1167,8 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
                     : (double*)malloc(sizeof(double) * cv->pw * cv->ph);
             if (!full[c]) goto done;
         }
+        /* each pixel on its own: one band of rows per core, the same planes */
+        #pragma omp parallel for schedule(static) if ((size_t)cv->pw * cv->ph >= 65536)
         for (int y = 0; y < cv->ph; y++)
             for (int x = 0; x < cv->pw; x++) {
                 int sx = x < cv->w ? x : cv->w - 1, sy = y < cv->h ? y : cv->h - 1;
@@ -1449,6 +1451,7 @@ static int add_restoration(uint8_t** buf, size_t* len, NvdrHeader* h, const Enc*
             fit.full_src[c] = full[c];
             fit.lambda[c] = e->part[0].lambda_base;
         }
+        #pragma omp parallel for schedule(static) if ((size_t)cv->w * cv->h >= 65536)
         for (int y = 0; y < cv->h; y++)
             for (int x = 0; x < cv->w; x++) {
                 double o[3];
@@ -1503,7 +1506,9 @@ static void to_planes(const unsigned char* p, double* o, int xyb) {
 static double* planes_of(const NvdrImage* img, int xyb) {
     size_t n = (size_t)img->width * img->height;
     double* o = (double*)malloc(sizeof(double) * 3 * n);
-    if (o) for (size_t i = 0; i < n; i++) to_planes(img->pixels + i * 3, o + 3 * i, xyb);
+    if (!o) return NULL;
+    #pragma omp parallel for schedule(static) if (n >= 65536)
+    for (long long i = 0; i < (long long)n; i++) to_planes(img->pixels + i * 3, o + 3 * i, xyb);
     return o;
 }
 
@@ -1513,7 +1518,8 @@ static double chroma_halving_mse(const NvdrImage* img, int xyb, const double* re
     double* d = (double*)malloc(sizeof(double) * cw * ch);
     double total = 0;
     if (!both || !d) { free(both); free(d); return 1e9; }
-    for (size_t i = 0; i < (size_t)w * h; i++) {   /* one conversion for both planes */
+    #pragma omp parallel for schedule(static) if ((size_t)w * h >= 65536)
+    for (long long i = 0; i < (long long)w * h; i++) {   /* one conversion for both planes */
         double t[3];
         const double* o = ref ? ref + 3 * i : (to_planes(img->pixels + i * 3, t, xyb), t);
         both[i] = o[1]; both[(size_t)w * h + i] = o[2];
