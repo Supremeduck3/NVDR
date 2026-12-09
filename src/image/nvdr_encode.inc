@@ -1751,14 +1751,15 @@ static int encode_picture(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
 
 /* Whether a picture looks drawn rather than photographed: a fifth of its
  * pixels or more exactly the same as the one to their left. */
-static int looks_drawn(const NvdrImage* img) {
+static int looks_drawn_by(const NvdrImage* img, int part) {
     size_t same = 0, n = 0;
     for (int y = 0; y < img->height; y++) {
         const unsigned char* r = img->pixels + (size_t)y * img->width * 3;
         for (int x = 1; x < img->width; x++, n++) same += !memcmp(r + 3 * x, r + 3 * x - 3, 3);
     }
-    return n && same * 5 >= n;
+    return n && same * part >= n;
 }
+static int looks_drawn(const NvdrImage* img) { return looks_drawn_by(img, 5); }
 
 /* The quadtree's picture, or an exact one (the palette's, or the lossless
  * container's, whichever is smaller) when that costs less: no error, so
@@ -1798,6 +1799,43 @@ int nvdr_encode_mem_ctx(uint8_t** out_buf, size_t* out_len, const NvdrImage* img
             *out_buf = x; *out_len = xlen;
             if (hdr_out) *hdr_out = xh;
             return 0;
+        }
+    }
+    /* A directional encode is the dearest thing here. Where the exact
+     * container costs under half the progressive picture's cost (a
+     * screen, a diagram: a palette, or half the pixels the same as the one
+     * to their left; a fifth let iss_station's black sky in, for 25% more
+     * time), it would win over the directional one too, which
+     * is never twice as good: the progressive picture decides, and the
+     * directional one is not coded (doc/NOTEBOOK.md, "Speed: the costed
+     * cuts"). */
+    if (cfg.directional && (x || (try_lossless && looks_drawn_by(img, 2)))) {
+        NvdrConfig pc = cfg;
+        pc.directional = 0;
+        uint8_t* pb = NULL; size_t pl = 0;
+        NvdrHeader ph;
+        if (encode_picture(&pb, &pl, img, &pc, &ph, NULL) == 0) {
+            int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
+            double lambda = cfg.lambda_k * (double)q * q;
+            double jp = 0.5 * container_cost(pb, pl, img, NULL, lambda, CHROMA_AUTO_WEIGHT,
+                                             pb[4] >= NVDR_VERSION_FQ && (pb[29] & 0x80), NULL);
+            free(pb);
+            if (try_lossless) {
+                double b = floor(jp / (lambda * 8.0)) + 1;
+                size_t budget = b < 1 ? 1 : (b > 1e15 ? 0 : (size_t)b);
+                if (x && xlen < budget) budget = xlen;
+                uint8_t* l = NULL; size_t llen = 0;
+                NvdrHeader lh;
+                if (lossless_encode(img, &l, &llen, &lh, budget) == 0) {
+                    if (!x || llen < xlen) { free(x); x = l; xlen = llen; xh = lh; }
+                    else free(l);
+                }
+            }
+            if (x && lambda * 8.0 * (double)xlen < jp) {
+                *out_buf = x; *out_len = xlen;
+                if (hdr_out) *hdr_out = xh;
+                return 0;
+            }
         }
     }
     /* The quadtree's picture first, and its cost; then the lossless
