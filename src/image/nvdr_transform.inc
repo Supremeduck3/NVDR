@@ -462,15 +462,19 @@ static const int32_t XYB_TO_SRGB[255] = {
     14688269, 14827151, 14966796, 15107205, 15248379, 15390320, 15533028, 15676506, 15820753, 15965772,
     16111564, 16258129, 16405469, 16553585, 16702478
 };
-/* Where to start looking in XYB_TO_SRGB, by linear light >> 12: the
- * codes below the bucket's floor. Built from the table alone, in integers. */
-static uint8_t xyb_first[4097];
+/* Where to start looking in XYB_TO_SRGB, by linear light >> 8: the
+ * codes below the bucket's floor. Built from the table alone, in integers.
+ * Buckets of 256 are narrower than any gap between two thresholds (the
+ * smallest, at the dark end, is about 5000), so the search after it takes
+ * at most one step; 4096 buckets took up to a dozen. */
+#define XYB_FIRST_SHIFT 8
+static uint8_t xyb_first[(1 << (24 - XYB_FIRST_SHIFT)) + 1];
 static void xyb_cubes_build(void);
 static void xyb_first_build(void) {
     xyb_cubes_build();
     int v = 0;
-    for (int k = 0; k <= 4096; k++) {
-        while (v < 255 && XYB_TO_SRGB[v] <= (int32_t)k << 12) v++;
+    for (int k = 0; k <= 1 << (24 - XYB_FIRST_SHIFT); k++) {
+        while (v < 255 && XYB_TO_SRGB[v] <= (int32_t)k << XYB_FIRST_SHIFT) v++;
         xyb_first[k] = (uint8_t)v;
     }
 }
@@ -503,7 +507,7 @@ static void xyb_to_rgb(int y, int x, int b, unsigned char* p) {
     for (int c = 0; c < 3; c++) {
         /* the number of thresholds at or below: from the bucket's floor up */
         int64_t l = lin[c] < 0 ? 0 : lin[c] > ((int64_t)1 << 24) ? (int64_t)1 << 24 : lin[c];
-        int v = xyb_first[l >> 12];
+        int v = xyb_first[l >> XYB_FIRST_SHIFT];
         while (v < 255 && XYB_TO_SRGB[v] <= l) v++;
         p[c] = (unsigned char)v;
     }

@@ -1742,25 +1742,44 @@ int nvdr_encode_mem_ctx(uint8_t** out_buf, size_t* out_len, const NvdrImage* img
     uint8_t* x = NULL; size_t xlen = 0;
     NvdrHeader xh;
     if (cfg.palette) palette_encode(img, &x, &xlen, &xh);
-    if (cfg.lossless == NVDR_LOSSLESS_ON || (cfg.lossless && looks_drawn(img))) {
+    int try_lossless = cfg.lossless == NVDR_LOSSLESS_ON || (cfg.lossless && looks_drawn(img));
+    if (cfg.lossless == NVDR_LOSSLESS_ON) {
         uint8_t* l = NULL; size_t llen = 0;
         NvdrHeader lh;
-        if (lossless_encode(img, &l, &llen, &lh) == 0) {
+        if (lossless_encode(img, &l, &llen, &lh, 0) == 0) {
+            if (!x || llen < xlen) { free(x); x = l; xlen = llen; xh = lh; }
+            else free(l);
+        }
+        if (x) {
+            *out_buf = x; *out_len = xlen;
+            if (hdr_out) *hdr_out = xh;
+            return 0;
+        }
+    }
+    /* The quadtree's picture first, and its cost; then the lossless
+     * container only as far as it could still be cheaper. Everything it
+     * would have coded past that loses anyway, so the choice is the one
+     * coding it whole made, without coding a photograph whole losslessly
+     * (an eighth of the encode on iss_station, which looks drawn). */
+    int rc = encode_picture(out_buf, out_len, img, &cfg, hdr_out, ctx);
+    if (rc != 0 || (!x && !try_lossless) || cfg.lossless == NVDR_LOSSLESS_ON) { free(x); return rc; }
+    int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
+    double lambda = cfg.lambda_k * (double)q * q;
+    double j = container_cost(*out_buf, *out_len, img, NULL, lambda, CHROMA_AUTO_WEIGHT,
+                              (*out_buf)[4] >= NVDR_VERSION_FQ && ((*out_buf)[29] & 0x80), NULL);
+    if (try_lossless) {
+        /* past this many bytes, lambda * 8 * bytes >= j: kept only below */
+        double b = floor(j / (lambda * 8.0)) + 1;
+        size_t budget = b < 1 ? 1 : (b > 1e15 ? 0 : (size_t)b);
+        if (x && xlen < budget) budget = xlen;   /* and only if smaller than the palette's */
+        uint8_t* l = NULL; size_t llen = 0;
+        NvdrHeader lh;
+        if (lossless_encode(img, &l, &llen, &lh, budget) == 0) {
             if (!x || llen < xlen) { free(x); x = l; xlen = llen; xh = lh; }
             else free(l);
         }
     }
-    if (x && cfg.lossless == NVDR_LOSSLESS_ON) {
-        *out_buf = x; *out_len = xlen;
-        if (hdr_out) *hdr_out = xh;
-        return 0;
-    }
-    int rc = encode_picture(out_buf, out_len, img, &cfg, hdr_out, ctx);
-    if (rc != 0 || !x) { free(x); return rc; }
-    int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
-    double lambda = cfg.lambda_k * (double)q * q;
-    if (lambda * 8.0 * (double)xlen < container_cost(*out_buf, *out_len, img, NULL, lambda, CHROMA_AUTO_WEIGHT,
-                                                     (*out_buf)[4] >= NVDR_VERSION_FQ && ((*out_buf)[29] & 0x80), NULL)) {
+    if (x && lambda * 8.0 * (double)xlen < j) {
         free(*out_buf); *out_buf = x; *out_len = xlen;
         if (hdr_out) *hdr_out = xh;
     } else free(x);

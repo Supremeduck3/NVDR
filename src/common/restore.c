@@ -257,6 +257,9 @@ static void alf_run(const NvdrRestoreComp* rc, int comp, const uint8_t* q, uint8
     const int8_t (*taps)[2] = comp == 0 ? TAPS_Y : TAPS_C;
     int off[NVDR_ALF_TAPS_Y];
     for (int t = 0; t < n; t++) off[t] = taps[t][1] * s + taps[t][0];
+    /* Each row of blocks reads the padded copy and writes its own rows of
+     * the plane: one band per core on big planes, the same pixels. */
+    #pragma omp parallel for schedule(static) if ((size_t)g->pw * g->ph >= 65536)
     for (int y = 0; y < g->ph; y += 4) {
         int x = 0;
         for (; x < g->pw; x += 4) {

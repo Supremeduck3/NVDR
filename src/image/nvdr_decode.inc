@@ -4,6 +4,10 @@
 
 /* ============================================================= decoder */
 
+/* Below this many pixels a loop over rows stays on one core: the threads
+ * would cost more than they save. */
+#define NVDR_PAR_MIN 65536
+
 /*
  * Colour back to full size, for 4:2:0. A colour sample sits at the centre
  * of the 2x2 pixels it was averaged from, so a pixel lies a quarter of a
@@ -673,6 +677,9 @@ static int decode_once(const uint8_t* data, size_t size, const size_t* holes, in
         nvdr_grain_apply(&h.grain, gt, planes[0], planes[1], planes[2], cv->pw, h.width, h.height);
         free(gt);
     }
+    /* Rows are independent: one band of them per core on big pictures
+     * (OpenMP; a build without it runs them in order, the same pixels). */
+    #pragma omp parallel for schedule(static) if ((size_t)h.width * h.height >= NVDR_PAR_MIN)
     for (int y = 0; y < h.height; y++)
         for (int x = 0; x < h.width; x++) {
             size_t at = (size_t)y * cv->pw + x;

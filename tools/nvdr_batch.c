@@ -138,6 +138,14 @@ static int cmp_item(const void* a, const void* b) {
     return strcmp(((const Item*)a)->rel, ((const Item*)b)->rel);
 }
 
+/* Indices into stems_for_sort, by the stem they point at (NULL first). */
+static char** stems_for_sort;
+static int cmp_stem(const void* a, const void* b) {
+    const char *x = stems_for_sort[*(const int*)a], *y = stems_for_sort[*(const int*)b];
+    if (!x || !y) return (x != NULL) - (y != NULL);
+    return strcmp(x, y);
+}
+
 /* rel without its extension: "a/foto.jpg" -> "a/foto". */
 static char* stem(const char* rel) {
     char* s = str_dup(rel);
@@ -309,20 +317,24 @@ int main(int argc, char** argv) {
     qsort(L.items, (size_t)L.n, sizeof(Item), cmp_item);
     /* foto.jpg and foto.png in one folder would both be foto.nvdr: such
      * names keep their extension (foto.jpg.nvdr). */
+    /* Every stem once, sorted, so a clash is two equal neighbours: a
+     * folder of thousands is a sort, not every pair. */
+    char** stems = (char**)calloc((size_t)L.n, sizeof(char*));
+    int* by = (int*)malloc(sizeof(int) * (size_t)L.n);
+    char* clash = (char*)calloc((size_t)L.n, 1);
+    if (!stems || !by || !clash) { fprintf(stderr, "out of memory\n"); return 1; }
+    for (int i = 0; i < L.n; i++) { stems[i] = stem(L.items[i].rel); by[i] = i; }
+    stems_for_sort = stems;
+    qsort(by, (size_t)L.n, sizeof(int), cmp_stem);
+    for (int k = 1; k < L.n; k++)
+        if (stems[by[k]] && stems[by[k - 1]] && !strcmp(stems[by[k]], stems[by[k - 1]]))
+            clash[by[k]] = clash[by[k - 1]] = 1;
     for (int i = 0; i < L.n; i++) {
-        char* s = stem(L.items[i].rel);
-        int clash = 0;
-        for (int j = 0; j < L.n && !clash; j++) {
-            if (j == i) continue;
-            char* t = stem(L.items[j].rel);
-            clash = t && s && !strcmp(s, t);
-            free(t);
-        }
-        char* base = clash ? str_dup(L.items[i].rel) : s;
-        if (clash) free(s);
+        const char* base = clash[i] ? L.items[i].rel : stems[i];
         L.items[i].out = base ? join(out_root, base) : NULL;
-        free(base);
+        free(stems[i]);
     }
+    free(stems); free(by); free(clash);
 
 #ifdef _OPENMP
     if (jobs <= 0) jobs = omp_get_num_procs();
