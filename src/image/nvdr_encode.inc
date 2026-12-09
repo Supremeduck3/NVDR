@@ -307,6 +307,12 @@ static void leaf_emit(Enc* e, Sink* s0, Sink* s1, int sc, int mode, int tx,
 static const int EFFORT2_DIRS[4] = { 9, 9, 4, 3 };   /* by size class of the leaf's shorter side */
 #define EFFORT2_SATD_CUT 1.3
 #define EFFORT2_TX_WITHIN 0.10
+/* Effort 1 cuts deeper: fewer directions, a tighter screen, the other
+ * transform types only on modes within 3% of the best and never on half
+ * leaves (doc/NOTEBOOK.md, "Speed: the costed cuts"). */
+static const int EFFORT1_DIRS[4] = { 5, 4, 3, 2 };
+#define EFFORT1_SATD_CUT 1.15
+#define EFFORT1_TX_WITHIN 0.03
 /* Mean squared error per sample above which a leaf of a picture with a
  * base tries the other modes besides INTER. */
 #define INTRA_TRY 16.0
@@ -407,7 +413,8 @@ static double try_modes(Enc* e, int x, int y, int w, int h, const int* cand, int
         for (int ci = 0; ci < nc; ci++) if (jd[ci] < 1e299 && (bi < 0 || jd[ci] < jd[bi])) bi = ci;
         if (bi < 0) break;
         /* SEARCH EFFORT: the rest are further from the best still */
-        if (e->prune && jd[bi] > jbest * (1.0 + EFFORT2_TX_WITHIN)) break;
+        if (e->prune && jd[bi] > jbest * (1.0 + (e->prune > 1 ? EFFORT1_TX_WITHIN : EFFORT2_TX_WITHIN))) break;
+        if (e->prune > 1 && w != h) break;
         int t;
         if (!(e->prune && !jd_tex[bi])) choose_tx(e, x, y, w, h, cand[bi], jd[bi], &t);
         jd[bi] = 1e300;
@@ -463,7 +470,7 @@ static double code_leaf(Enc* e, Sink* s0, Sink* s1, int x, int y, int w, int h, 
          * lambda times bits coded. The canvas ends up holding the last
          * tried, so the winner is reconstructed again. */
         int cand[1 + DIR_TRIED] = { 0 }, nc = 1;
-        int DT = e->prune ? EFFORT2_DIRS[size_class(w < h ? w : h)] : DIR_TRIED;
+        int DT = e->prune > 1 ? EFFORT1_DIRS[size_class(w < h ? w : h)] : e->prune ? EFFORT2_DIRS[size_class(w < h ? w : h)] : DIR_TRIED;
         {
             const Canvas* cv = &e->p->cv;
             int pr[NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
@@ -484,7 +491,7 @@ static double code_leaf(Enc* e, Sink* s0, Sink* s1, int x, int y, int w, int h, 
             /* SEARCH EFFORT: directions far worse than the best one go */
             if (e->prune && nc > 2) {
                 int keep = 2;
-                while (keep < nc && sc_best[keep - 1] <= sc_best[0] * EFFORT2_SATD_CUT) keep++;
+                while (keep < nc && sc_best[keep - 1] <= sc_best[0] * (e->prune > 1 ? EFFORT1_SATD_CUT : EFFORT2_SATD_CUT)) keep++;
                 nc = keep;
             }
         }
@@ -1206,7 +1213,7 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
     e.deadzone = cfg.deadzone;
     e.try_halves = cfg.halves;
     e.tx_modes = cfg.tx_modes;
-    e.prune = cfg.effort < 3 && !cfg.base && !cfg.residual && !ctx;
+    e.prune = cfg.effort < 3 && !cfg.base && !cfg.residual && !ctx ? (cfg.effort <= 1 ? 2 : 1) : 0;
     e.fast_rank = cfg.fast_rank || e.prune;
     e.rdoq = cfg.rdoq;
     e.hf = cfg.residual || cfg.base || !(cfg.hf_weight > 0) ? 0.0 : cfg.hf_weight;

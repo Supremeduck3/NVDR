@@ -145,6 +145,9 @@ static int tmat[3][NSIZES][NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];   /* [kind][size][k
 static double tmat_d[3][NSIZES][NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];    /* [k * n + x] */
 static double tmat_t[3][NSIZES][NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];    /* [x * n + k] */
 static int scan_pos[NSHAPES][NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
+/* The DCT's odd rows over the first half of the block (forward_tx()):
+ * [size][m * n/2 + x] is row 2m + 1, column x. */
+static double dct_odd[NSIZES][NVDR_MAX_BLOCK * NVDR_MAX_BLOCK / 4];
 static uint8_t scan_ctx[NSHAPES][NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
 static uint8_t scan_diag[NSHAPES][NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];   /* u + v */
 static int16_t scan_idx[NSHAPES][NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];    /* raster -> scan */
@@ -188,6 +191,8 @@ static void tables_build(void) {
                     tmat_d[t][s][k * n + x] = tmat[t][s][k * n + x];
                     tmat_t[t][s][x * n + k] = tmat[t][s][k * n + x];
                 }
+        for (int m = 0; m < n / 2; m++)
+            for (int x = 0; x < n / 2; x++) dct_odd[s][m * (n / 2) + x] = tmat[TX_DCT][s][(2 * m + 1) * n + x];
     }
     /* Diagonal scan, low frequencies first; the context of a position is
      * its diagonal, fine at the low end where most coefficients live and
@@ -249,6 +254,35 @@ typedef struct {
 static _Thread_local RowPasses row_cache[ROW_CACHE] = { { .s = -1 }, { .s = -1 }, { .s = -1 }, { .s = -1 } };
 static _Thread_local int row_next;
 
+/* The forward DCT of n points (4 to 32) in the integer matrix's units,
+ * by its symmetry: row k of the n-point DCT is even or odd about the
+ * middle as k is, so the sums and differences of mirrored inputs give the
+ * even rows (the n/2-point DCT of the sums, recursively) and the odd rows
+ * (a product with the odd half of the matrix). About a third of the
+ * products of the plain one at 32 points; the same coefficients but for
+ * the order of the sums (the last bits). */
+static void fdct_n(const double* in, int is, double* out, int os, int n) {
+    int h = n / 2, sc = size_class(n);
+    double e[NVDR_MAX_BLOCK / 2], o[NVDR_MAX_BLOCK / 2], ev[NVDR_MAX_BLOCK / 2] = { 0 };
+    for (int x = 0; x < h; x++) {
+        double a = in[x * is], b = in[(n - 1 - x) * is];
+        e[x] = a + b; o[x] = a - b;
+    }
+    if (h >= 4) fdct_n(e, 1, ev, 1, h);
+    else {   /* the 2-point DCT: 64 (e0 + e1), and row 2 of the 4-point one */
+        ev[0] = 64.0 * (e[0] + e[1]);
+        ev[1] = tmat_d[TX_DCT][0][2 * 4 + 0] * e[0] + tmat_d[TX_DCT][0][2 * 4 + 1] * e[1];
+    }
+    for (int m = 0; m < h; m++) out[2 * m * os] = ev[m];
+    const double* od = dct_odd[sc];
+    for (int m = 0; m < h; m++) {
+        const double* r = od + m * h;
+        double acc = 0;
+        for (int x = 0; x < h; x++) acc += r[x] * o[x];
+        out[(2 * m + 1) * os] = acc;
+    }
+}
+
 static void forward_tx(int s, int tx, const double* in, double* out) {
     int w = SHAPE_W[s], h = SHAPE_H[s], n = w * h, kh = TX_H[tx], kv = TX_V[tx];
     RowPasses* rc = NULL;
@@ -266,6 +300,8 @@ static void forward_tx(int s, int tx, const double* in, double* out) {
         if (kh == TX_IDTX) {
             double id = tmat_d[TX_IDTX][size_class(w)][0];
             for (int i = 0; i < n; i++) tmp[i] = id * in[i];
+        } else if (kh == TX_DCT) {
+            for (int y = 0; y < h; y++) fdct_n(in + y * w, 1, tmp + y * w, 1, w);
         } else {
             const double* tt = tmat_t[kh][size_class(w)];
             for (int y = 0; y < h; y++) {
@@ -284,6 +320,11 @@ static void forward_tx(int s, int tx, const double* in, double* out) {
     if (kv == TX_IDTX) {
         double id = tmat_d[TX_IDTX][size_class(h)][0];
         for (int i = 0; i < n; i++) out[i] = id * tmp[i] * scale;
+        return;
+    }
+    if (kv == TX_DCT) {
+        for (int u = 0; u < w; u++) fdct_n(tmp + u, w, out + u, w, h);
+        for (int i = 0; i < n; i++) out[i] *= scale;
         return;
     }
     const double* t = tmat_d[kv][size_class(h)];
