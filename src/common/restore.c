@@ -452,28 +452,49 @@ static int sampled(int x, int y, int sub) {
  * Stats for every class at one clip bound, over the visible pixels of the
  * units `mask` allows (NULL for all), one in `sub` of them, scaled back up.
  */
+/* Rows per band: each band gathers its own sums, the bands are added in
+ * order. The same sums on any number of cores (they do not depend on how
+ * the bands are shared out), with the bands side by side under OpenMP. */
+#define GATHER_BAND 32
+
+static void acc_add(Acc* a, const Acc* b, int n) {
+    for (int i = 0; i < n; i++) {
+        for (int j = i; j < n; j++) a->R[i][j] += b->R[i][j];
+        a->p[i] += b->p[i];
+    }
+    a->n += b->n;
+}
+
 static int gather(const uint8_t* q, const uint8_t* cls, const Target* T, const NvdrRestorePlane* g,
                   int comp, int bound, const uint8_t* mask, int ux, int sub, Stats* st) {
     int s = g->pw + 2 * PAD, n = comp == 0 ? NVDR_ALF_TAPS_Y : NVDR_ALF_TAPS_C;
     int nc = comp == 0 ? NVDR_ALF_CLASSES : 1;
     const int8_t (*taps)[2] = comp == 0 ? TAPS_Y : TAPS_C;
-    Acc* acc = (Acc*)calloc((size_t)nc, sizeof(Acc));
+    int rows = T->up ? T->fh : T->h, nb = (rows + GATHER_BAND - 1) / GATHER_BAND;
+    if (nb < 1) nb = 1;
+    Acc* acc = (Acc*)calloc((size_t)nc * nb, sizeof(Acc));
     if (!acc) return -1;
-    int off[MAXT], f[MAXT];
+    int off[MAXT];
     for (int t = 0; t < n; t++) off[t] = taps[t][1] * s + taps[t][0];
     /* Features are exact integers; with `up` they are 16 times the
      * upsampled ones, and the error is scaled to match. */
     double scale = 1;
     if (!T->up) {
-        for (int y = 0; y < T->h; y++)
-            for (int x = 0; x < T->w; x++) {
-                if (!sampled(x, y, sub) || (mask && !mask[(y / g->unit) * ux + x / g->unit])) continue;
-                const uint8_t* r = q + (size_t)(y + PAD) * s + x + PAD;
-                int c = r[0];
-                for (int t = 0; t < n; t++) f[t] = clip_to(r[off[t]] - c, bound) + clip_to(r[-off[t]] - c, bound);
-                add_sample(&acc[comp == 0 ? cls[(y >> 2) * (g->pw >> 2) + (x >> 2)] : 0], f,
-                           T->src[(size_t)y * g->pw + x] - c, n);
-            }
+        #pragma omp parallel for schedule(dynamic, 1) if (rows >= 4 * GATHER_BAND)
+        for (int b = 0; b < nb; b++) {
+            Acc* ab = acc + (size_t)b * nc;
+            int f[MAXT];
+            int y1 = (b + 1) * GATHER_BAND < T->h ? (b + 1) * GATHER_BAND : T->h;
+            for (int y = b * GATHER_BAND; y < y1; y++)
+                for (int x = 0; x < T->w; x++) {
+                    if (!sampled(x, y, sub) || (mask && !mask[(y / g->unit) * ux + x / g->unit])) continue;
+                    const uint8_t* r = q + (size_t)(y + PAD) * s + x + PAD;
+                    int c = r[0];
+                    for (int t = 0; t < n; t++) f[t] = clip_to(r[off[t]] - c, bound) + clip_to(r[-off[t]] - c, bound);
+                    add_sample(&ab[comp == 0 ? cls[(y >> 2) * (g->pw >> 2) + (x >> 2)] : 0], f,
+                               T->src[(size_t)y * g->pw + x] - c, n);
+                }
+        }
     } else {
         /* The features at half size, then carried to full size by the
          * upsampling's weights: the filter's effect is linear in them. */
@@ -481,6 +502,7 @@ static int gather(const uint8_t* q, const uint8_t* cls, const Target* T, const N
         size_t np = (size_t)g->pw * g->ph;
         int* F = (int*)calloc(np * n, sizeof(int));
         if (!F) { free(acc); return -1; }
+        #pragma omp parallel for schedule(static) if ((size_t)T->w * T->h >= 65536)
         for (int y = 0; y < T->h; y++)
             for (int x = 0; x < T->w; x++) {
                 const uint8_t* r = q + (size_t)(y + PAD) * s + x + PAD;
@@ -489,24 +511,31 @@ static int gather(const uint8_t* q, const uint8_t* cls, const Target* T, const N
                     F[(size_t)t * np + (size_t)y * g->pw + x] = clip_to(r[off[t]] - c, bound) + clip_to(r[-off[t]] - c, bound);
             }
         const uint8_t* r = q + PAD * (size_t)s + PAD;
-        for (int y = 0; y < T->fh; y++) {
-            Pair py = up_pair(y, T->h);
-            for (int x = 0; x < T->fw; x++) {
-                if (!sampled(x, y, sub)) continue;
-                Pair px = up_pair(x, T->w);
-                if (mask && !mask[(py.a / g->unit) * ux + px.a / g->unit]) continue;
-                size_t i0 = (size_t)py.a * g->pw + px.a, i1 = (size_t)py.a * g->pw + px.b;
-                size_t i2 = (size_t)py.b * g->pw + px.a, i3 = (size_t)py.b * g->pw + px.b;
-                for (int t = 0; t < n; t++) {
-                    const int* Ft = F + (size_t)t * np;
-                    f[t] = 9 * Ft[i0] + 3 * Ft[i1] + 3 * Ft[i2] + Ft[i3];
+        #pragma omp parallel for schedule(dynamic, 1) if (rows >= 4 * GATHER_BAND)
+        for (int b = 0; b < nb; b++) {
+            int f[MAXT];
+            int y1 = (b + 1) * GATHER_BAND < T->fh ? (b + 1) * GATHER_BAND : T->fh;
+            for (int y = b * GATHER_BAND; y < y1; y++) {
+                Pair py = up_pair(y, T->h);
+                for (int x = 0; x < T->fw; x++) {
+                    if (!sampled(x, y, sub)) continue;
+                    Pair px = up_pair(x, T->w);
+                    if (mask && !mask[(py.a / g->unit) * ux + px.a / g->unit]) continue;
+                    size_t i0 = (size_t)py.a * g->pw + px.a, i1 = (size_t)py.a * g->pw + px.b;
+                    size_t i2 = (size_t)py.b * g->pw + px.a, i3 = (size_t)py.b * g->pw + px.b;
+                    for (int t = 0; t < n; t++) {
+                        const int* Ft = F + (size_t)t * np;
+                        f[t] = 9 * Ft[i0] + 3 * Ft[i1] + 3 * Ft[i2] + Ft[i3];
+                    }
+                    int d16 = 9 * r[py.a * s + px.a] + 3 * r[py.a * s + px.b] + 3 * r[py.b * s + px.a] + r[py.b * s + px.b];
+                    add_sample(&acc[(size_t)b * nc], f, 16 * T->src[(size_t)y * T->fpw + x] - d16, n);
                 }
-                int d16 = 9 * r[py.a * s + px.a] + 3 * r[py.a * s + px.b] + 3 * r[py.b * s + px.a] + r[py.b * s + px.b];
-                add_sample(&acc[0], f, 16 * T->src[(size_t)y * T->fpw + x] - d16, n);
             }
         }
         free(F);
     }
+    for (int b = 1; b < nb; b++)
+        for (int k = 0; k < nc; k++) acc_add(&acc[k], &acc[(size_t)b * nc + k], n);
     /* back to the features' own scale (R and p over scale^2), and to every
      * pixel from one in `sub` */
     double k2 = (double)sub / (scale * scale);
@@ -614,26 +643,37 @@ static void to_comp(const Cand* c, NvdrRestoreComp* rc) {
 }
 
 /* Squared error against the target, per unit. */
+/* Each row of units is summed by one core, row after row as before: the
+ * same sums on any number of cores. */
 static void unit_sse(const uint8_t* p, const Target* T, const NvdrRestorePlane* g, int ux, double* sse) {
     int uy = (g->ph + g->unit - 1) / g->unit;
     memset(sse, 0, sizeof(double) * ux * uy);
     if (!T->up) {
-        for (int y = 0; y < T->h; y++)
-            for (int x = 0; x < T->w; x++) {
-                double d = T->src[(size_t)y * g->pw + x] - p[(size_t)y * g->pw + x];
-                sse[(y / g->unit) * ux + x / g->unit] += d * d;
-            }
+        #pragma omp parallel for schedule(dynamic, 1) if ((size_t)T->w * T->h >= 65536)
+        for (int u = 0; u < uy; u++) {
+            int y1 = (u + 1) * g->unit < T->h ? (u + 1) * g->unit : T->h;
+            for (int y = u * g->unit; y < y1; y++)
+                for (int x = 0; x < T->w; x++) {
+                    double d = T->src[(size_t)y * g->pw + x] - p[(size_t)y * g->pw + x];
+                    sse[u * ux + x / g->unit] += d * d;
+                }
+        }
         return;
     }
-    for (int y = 0; y < T->fh; y++) {
-        Pair py = up_pair(y, T->h);
-        const uint8_t* r0 = p + (size_t)py.a * g->pw;
-        const uint8_t* r1 = p + (size_t)py.b * g->pw;
-        for (int x = 0; x < T->fw; x++) {
-            Pair px = up_pair(x, T->w);
-            int v = (9 * r0[px.a] + 3 * r0[px.b] + 3 * r1[px.a] + r1[px.b] + 8) >> 4;
-            double d = T->src[(size_t)y * T->fpw + x] - v;
-            sse[(py.a / g->unit) * ux + px.a / g->unit] += d * d;
+    /* full-size row y counts in the unit row of its nearer sample, y / 2 */
+    #pragma omp parallel for schedule(dynamic, 1) if ((size_t)T->fw * T->fh >= 65536)
+    for (int u = 0; u < uy; u++) {
+        int y1 = 2 * (u + 1) * g->unit < T->fh ? 2 * (u + 1) * g->unit : T->fh;
+        for (int y = 2 * u * g->unit; y < y1; y++) {
+            Pair py = up_pair(y, T->h);
+            const uint8_t* r0 = p + (size_t)py.a * g->pw;
+            const uint8_t* r1 = p + (size_t)py.b * g->pw;
+            for (int x = 0; x < T->fw; x++) {
+                Pair px = up_pair(x, T->w);
+                int v = (9 * r0[px.a] + 3 * r0[px.b] + 3 * r1[px.a] + r1[px.b] + 8) >> 4;
+                double d = T->src[(size_t)y * T->fpw + x] - v;
+                sse[(py.a / g->unit) * ux + px.a / g->unit] += d * d;
+            }
         }
     }
 }
@@ -660,6 +700,7 @@ int nvdr_restore_fit(NvdrRestoreFit* fit, int comp, uint8_t* plane, const NvdrRe
     if (!q || !cls || !trial || !best_px || !mask || !best_mask || !off_sse || !on_sse || !st) goto done;
     int s = g->pw + 2 * PAD;
     if (comp == 0)
+        #pragma omp parallel for schedule(static) if (npx >= 65536)
         for (int y = 0; y < g->ph; y += 4)
             for (int x = 0; x < g->pw; x += 4) cls[(y >> 2) * (g->pw >> 2) + (x >> 2)] = (uint8_t)block_class(q, s, x, y);
     unit_sse(plane, &T, g, ux, off_sse);
