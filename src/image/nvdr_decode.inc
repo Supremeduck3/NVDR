@@ -540,26 +540,37 @@ static int decode_once(const uint8_t* data, size_t size, const size_t* holes, in
         complete[1] = complete0; max_layer = -1;
         for (int sl = 0; sl < ns; sl++) got[ns + sl] = got[sl];
     }
-    saved = (uint8_t*)malloc((size_t)cv->tile * cv->tile * 9);   /* full and acc, 3 planes */
+    saved = (uint8_t*)malloc((size_t)cv->tile * cv->tile * 9 * ns);   /* full and acc, 3 planes, per slice */
     if (!saved) goto done;
+    TextureModels* stm = (TextureModels*)malloc(sizeof(TextureModels) * ns);   /* each slice's models */
+    if (!stm) goto done;
     for (int layer = 1; layer < NVDR_LAYERS; layer++) {
       if (dirpred || (max_layer >= 0 && max_layer < layer)) break;
       if (layer == 2 && h.band == 0) break;
+      /* Each slice of a texture layer starts from the picture's models,
+       * reads its own bytes and adds to its own rows of tiles: the slices
+       * side by side, one per core (OpenMP), the same pixels. The models
+       * left behind, for a sequence's next picture, are the last slice's,
+       * as when they ran in order. */
+      int again = 0, done_tiles = 0, last = -1;
+      #pragma omp parallel for schedule(dynamic, 1) reduction(+ : done_tiles) reduction(max : last) reduction(| : again) if (ns > 1)
       for (int sl = 0; sl < ns; sl++) {
         size_t j = (size_t)layer * ns + sl, avail = seg_ok[j];
         int t0 = sl * srows * tiles_x, before = got[(layer - 1) * ns + sl];
         if (avail < 5 || before == 0) continue;
-        TextureModels* tm = &tms[layer - 1];
+        last = sl;
+        TextureModels* tm = &stm[sl];
         *tm = tms0[layer - 1];
         NvdrDecoder d;
         nvdr_dec_init(&d, data + seg_at[j], avail);
         int corrupt = 0;
         int lv[NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
         int guard = careful || avail < seg[j];
+        uint8_t* mine = saved + (size_t)sl * cv->tile * cv->tile * 9;
         for (int t = t0; t < t0 + before; t++) {
             /* Every plane of both trees saved, luma's then colour's, in
              * one buffer: a colour tile is a quarter of a luma tile. */
-            uint8_t* keep = saved;
+            uint8_t* keep = mine;
             uint8_t was[2][1024];   /* a tile holds at most (32 / 4)^2 leaves */
             for (int k = 0; k < np && guard; k++) {
                 Canvas* pc = &cvs[k];
@@ -596,8 +607,8 @@ static int decode_once(const uint8_t* data, size_t size, const size_t* holes, in
                 }
             }
             if (d.overrun || corrupt) {
-                if (!guard) { rc = DECODE_AGAIN; goto done; }
-                const uint8_t* back = saved;
+                if (!guard) { again = 1; break; }
+                const uint8_t* back = mine;
                 for (int k = 0; k < np; k++) {
                     Canvas* pc = &cvs[k];
                     int tx = (t % tiles_x) * pc->tile, ty = (t / tiles_x) * pc->tile;
@@ -615,11 +626,15 @@ static int decode_once(const uint8_t* data, size_t size, const size_t* holes, in
                 }
                 break;
             }
-            complete[layer]++;
+            done_tiles++;
             got[j]++;
         }
       }
+      if (again) { free(stm); rc = DECODE_AGAIN; goto done; }
+      complete[layer] += done_tiles;
+      if (last >= 0) tms[layer - 1] = stm[last];
     }
+    free(stm);
 
     /* Tiles that never arrived, between tiles that did (CONCEALMENT). */
     if (complete0 < tiles && !(h.flags & NVDR_FLAG_INTER))
