@@ -4,10 +4,10 @@
  * curve, I420 both ways, and the Bjontegaard delta rate.
  */
 import { execFileSync } from 'node:child_process';
-import { readdirSync, statSync, mkdtempSync, rmSync } from 'node:fs';
+import { readdirSync, statSync, mkdtempSync, rmSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { readPPM } from './analysis/addnoise.mjs';
+import { readPPM } from '../research/addnoise.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 
@@ -45,7 +45,7 @@ export function runNvdr(dir, frames, fps, qs = [10, 14, 20, 28, 40, 56]) {
         const file = join(tmp, 'v.nvdrv'), out = join(tmp, 'dec');
         execFileSync(join(ROOT, 'build', 'nvdrv_encode'), [dir, file, '--q', String(q), '--fps', String(fps)], { stdio: 'ignore' });
         rmSync(out, { recursive: true, force: true });
-        execFileSync('mkdir', ['-p', out]);
+        mkdirSync(out, { recursive: true });
         execFileSync(join(ROOT, 'build', 'nvdrv_decode'), [file, '--out', out, '--ppm'], { stdio: 'ignore' });
         const decoded = readdirSync(out).sort().map(f => readPPM(join(out, f)).rgb);
         const bytes = statSync(file).size;

@@ -37,7 +37,7 @@
 import { execFileSync, execSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, statSync, readdirSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { readPPM, writePPM, addNoise } from './analysis/addnoise.mjs';
+import { readPPM, writePPM, addNoise } from '../research/addnoise.mjs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
 const OUT = join(ROOT, 'data', 'output', 'bench');
