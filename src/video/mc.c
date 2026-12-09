@@ -119,6 +119,8 @@ static void predict_region(const uint8_t* src, int width, int height, int x0, in
 static void predict_cells(const uint8_t* src, uint8_t* dst, int width, int height, int g, int nfx, int nfy,
                           const int16_t* vx, const int16_t* vy, const uint8_t* mode, int skip) {
     size_t stride = (size_t)width * 3;
+    /* every cell on its own: a band of cell rows per core, the same pixels */
+    #pragma omp parallel for schedule(static) if ((size_t)width * height >= 65536)
     for (int fy = 0; fy < nfy; fy++) {
         int y0 = fy * g, bh = height - y0 < g ? height - y0 : g;
         for (int fx = 0; fx < nfx; fx++) {
@@ -144,8 +146,14 @@ static void obmc(const uint8_t* r0, const uint8_t* r1, uint8_t* dst, int width, 
                  const int16_t* v0x, const int16_t* v0y, const int16_t* v1x, const int16_t* v1y, const uint8_t* mode) {
     int L = g >> 1 > 0 ? g >> 1 : 1;
     const uint8_t* mask = L >= 32 ? M32 : L >= 16 ? M16 : L >= 8 ? M8 : L >= 4 ? M4 : L >= 2 ? M2 : M1;
+    /* the lines past the last weight under 64 keep the cell's own pixels */
+    int used = 0;
+    for (int d = 0; d < L; d++) if (mask[d] != 64) used = d + 1;
     size_t stride = (size_t)width * 3;
 #define MD(b) (mode ? mode[b] : MC_FWD)
+    /* A cell's blend writes only its own pixels: a band of cell rows per
+     * core, the same pixels. */
+    #pragma omp parallel for schedule(static) if ((size_t)width * height >= 65536)
     for (int fy = 0; fy < nfy; fy++)
         for (int fx = 0; fx < nfx; fx++) {
             int b = fy * nfx + fx, x0 = fx * g, y0 = fy * g;
@@ -159,15 +167,21 @@ static void obmc(const uint8_t* r0, const uint8_t* r1, uint8_t* dst, int width, 
                 int ma = MD(b), m = MD(nb);
                 if (ma == m && (m == MC_BWD || (v0x[b] == v0x[nb] && v0y[b] == v0y[nb])) &&
                     (m == MC_FWD || (v1x[b] == v1x[nb] && v1y[b] == v1y[nb]))) continue;
-                /* The neighbour's prediction of the whole cell, then the
-                 * strip along the shared edge blended into it. */
-                size_t ls = (size_t)bw * 3;
-                if (m != MC_BWD) predict_region(r0, width, height, x0, y0, bw, bh, v0x[nb], v0y[nb], OT0, 0, ls);
-                if (m != MC_FWD) predict_region(r1, width, height, x0, y0, bw, bh, v1x[nb], v1y[nb],
+                int vertical = side < 2, len = L < (vertical ? bh : bw) ? L : (vertical ? bh : bw);
+                if (len > used) len = used;
+                if (len <= 0) continue;
+                /* The neighbour's prediction of the strip along the shared
+                 * edge only (the filter reads the reference by position, so
+                 * the strip is what the whole cell's prediction holds
+                 * there), then blended in. */
+                int sx = side == 3 ? bw - len : 0, sy = side == 1 ? bh - len : 0;
+                int sw = vertical ? bw : len, sh = vertical ? len : bh;
+                size_t ls = (size_t)sw * 3;
+                if (m != MC_BWD) predict_region(r0, width, height, x0 + sx, y0 + sy, sw, sh, v0x[nb], v0y[nb], OT0, 0, ls);
+                if (m != MC_FWD) predict_region(r1, width, height, x0 + sx, y0 + sy, sw, sh, v1x[nb], v1y[nb],
                                                 m == MC_BWD ? OT0 : OT1, 0, ls);
                 if (m != MC_FWD && m != MC_BWD)
-                    for (size_t k = 0; k < (size_t)bh * ls; k++) OT0[k] = (uint8_t)((OT0[k] + OT1[k] + 1) >> 1);
-                int vertical = side < 2, len = L < (vertical ? bh : bw) ? L : (vertical ? bh : bw);
+                    for (size_t k = 0; k < (size_t)sh * ls; k++) OT0[k] = (uint8_t)((OT0[k] + OT1[k] + 1) >> 1);
                 for (int d = 0; d < len; d++) {
                     int w = mask[d];
                     if (w == 64) continue;
@@ -176,7 +190,7 @@ static void obmc(const uint8_t* r0, const uint8_t* r1, uint8_t* dst, int width, 
                     for (int k = 0; k < count; k++) {
                         int i = vertical ? k : line, j = vertical ? line : k;
                         uint8_t* o = dst + (size_t)(y0 + j) * stride + (size_t)(x0 + i) * 3;
-                        const uint8_t* t = OT0 + (size_t)j * ls + (size_t)i * 3;
+                        const uint8_t* t = OT0 + (size_t)(j - sy) * ls + (size_t)(i - sx) * 3;
                         for (int c = 0; c < 3; c++) o[c] = (uint8_t)((w * o[c] + (64 - w) * t[c] + 32) >> 6);
                     }
                 }
@@ -198,6 +212,7 @@ void mc_predict_frame(const uint8_t* r0, const uint8_t* r1, uint8_t* dst, uint8_
         predict_cells(r0, dst, width, height, g, nfx, nfy, v0x, v0y, mode, MC_BWD);
         predict_cells(r1, tmp, width, height, g, nfx, nfy, v1x, v1y, mode, MC_FWD);
         size_t stride = (size_t)width * 3;
+        #pragma omp parallel for schedule(static) if ((size_t)width * height >= 65536)
         for (int fy = 0; fy < nfy; fy++) {
             int y0 = fy * g, bh = height - y0 < g ? height - y0 : g;
             for (int fx = 0; fx < nfx; fx++) {
