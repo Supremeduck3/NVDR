@@ -1601,6 +1601,12 @@ static double container_cost(const uint8_t* buf, size_t len, const NvdrImage* im
 static int encode_mode(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
                        const NvdrConfig* cfg, NvdrHeader* hdr_out, NvdrContext* ctx);
 
+/* The last chroma choice's cost of 4:4:4 over 4:2:0 (0: none made), for
+ * a directional picture's shortcut; and how far apart they must be to be
+ * trusted. */
+static _Thread_local double chroma_ratio;
+#define CHROMA_TRUST 0.035
+
 static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
                          const NvdrConfig* cfg_in, NvdrHeader* hdr_out, NvdrContext* ctx) {
     *out_buf = NULL; *out_len = 0;
@@ -1646,6 +1652,30 @@ static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* im
         return encode_mode(out_buf, out_len, img, &cfg, hdr_out, ctx);
     }
 
+    /* A directional picture asks the progressive coder first, some twenty
+     * times cheaper: where its two pictures' costs are far apart the
+     * directional ones' are too, and only the cheaper mode is coded
+     * directionally. Where they are close the two coders can disagree
+     * (4:4:4 coded directionally and 4:2:0 progressively, at 2.2 to 2.5%
+     * apart on three test pictures, where they agreed from 4.1% on), so
+     * both are coded directionally as before (doc/NOTEBOOK.md, "Speed:
+     * the costed cuts"). */
+    if (cfg.directional && !ctx && !cfg.base) {
+        NvdrConfig trial = cfg;
+        trial.directional = 0;
+        trial.chroma420 = NVDR_CHROMA_AUTO;
+        uint8_t* tb = NULL; size_t tl = 0;
+        NvdrHeader th;
+        chroma_ratio = 0;
+        if (encode_chroma(&tb, &tl, img, &trial, &th, NULL) != 0) { free(ref); return -1; }
+        free(tb);
+        double r = chroma_ratio;
+        if (r > 0 && (r > 1.0 + CHROMA_TRUST || r < 1.0)) {
+            free(ref);
+            cfg.chroma420 = r > 1.0;
+            return encode_mode(out_buf, out_len, img, &cfg, hdr_out, ctx);
+        }
+    }
     /* Both ways, each from the context as it was, and the cheaper kept
      * with the context it leaves. */
     NvdrContext* start = ctx ? nvdr_context_new() : NULL;
@@ -1671,6 +1701,7 @@ static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* im
         double ja = container_cost(a, alen, img, check, lambda, wcw, xyb, ref);
         if (ctx) nvdr_context_copy(check, start);
         double jb = container_cost(b, blen, img, check, lambda, wcw, xyb, ref);
+        chroma_ratio = ja > 0 ? jb / ja : 0;
         if (jb < ja) {
             free(a); a = b; alen = blen; b = NULL; ha = hb;
             if (ctx) nvdr_context_copy(ctx, other);
