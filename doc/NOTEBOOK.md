@@ -3977,6 +3977,57 @@ the ranking favours what PSNR rewards. It is the default now (`effort`
 who want every last decibel should pass. Predicted frames are as
 before.
 
+## Speed: a review checked against the profile
+
+An outside review of where the time goes (VELOCIDADE.md, not kept) was
+checked item by item against callgrind and wall clock before anything was
+changed. Every change kept the files and pixels byte for byte (16 hashes:
+three photos in six modes, encoded and decoded), and the regression gate.
+
+Applied:
+
+- Decoder, colour conversion: XYB to sRGB starts its search from 65536
+  buckets instead of 4096. Colour conversion and the ALF run one band of
+  rows per core above 64K pixels.
+- Decoder, texture layers: each slice of layers 1 and 2 already started
+  from the picture's models and read its own bytes; each now gets its own
+  copy of the models and of the buffer for a tile cut short, and the
+  slices run side by side. 1080p, 4 cores: 95 -> 46 ms; 1 core 100 -> 93.
+- Encoder, lossless trial: on a photograph that looks drawn (iss_station
+  does, with its black sky) the lossless container was coded whole, then
+  lost. It now runs after the quadtree's picture, with the bytes past
+  which it cannot win as a budget, and stops there. Same choice.
+- Encoder, ALF fit: statistics gathered in fixed bands of 32 rows added
+  in order, unit errors by unit rows, the class map by rows: every core,
+  the same file on any number of them (and, on every test picture, the
+  same file as before).
+- Encoder, colour conversions (the planes, the fit's full-size colour,
+  the chroma choice's reference): every core.
+- Default encode, 4 cores: 768x512 424 -> 236 ms, 1080p 2012 -> 1265 ms.
+- Video decoder: motion compensation by bands of cell rows, and OBMC
+  predicts only the strip it blends instead of the neighbour's whole cell
+  (the filter reads the reference by position, so the same pixels).
+  16 frames of 720p: 428 -> 324 ms.
+- nvdr_batch finds clashing names by sorting, not every pair; the Node
+  benchmarks import research/addnoise.mjs again.
+
+Measured and left:
+
+- The entropy coder is 2% of a decode and 3.6% of an encode: inlining it
+  is worth at most that.
+- AVX2 copies of forward_tx, leaf_levels, rdoq, satd_leaf and angular
+  (target_clones, the same sums): no faster within the noise. The leaves
+  are small; the loops, not the width, cost.
+- A butterfly forward transform would change the encoder's coefficients
+  in the last bits (doubles summed in another order); the inverse is the
+  normative one and must not change. Not done here.
+- Chroma auto decodes both candidates to measure them; the encoder's own
+  reconstruction lacks the restoration the decoder applies, so reusing it
+  changes the choice.
+- The encode report (three decodes) is what the web page shows as
+  X-Encoder-Report; it stays. package-lock.json no longer exists;
+  archive/ is cited by the notebook, the guide and research/.
+
 ## The same q, the same bytes
 
 Reported: images looked worse since the perceptual tools went in. They
