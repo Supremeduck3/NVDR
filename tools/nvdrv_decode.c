@@ -12,6 +12,10 @@
 #include <strings.h>
 #include <dirent.h>
 #include <stdio.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -54,7 +58,10 @@ int main(int argc, char** argv) {
             "  --out DIR       write every frame as DIR/f%%03d.png\n"
             "  --compare DIR   PSNR of each frame against the source frames\n"
             "  --ppm           write PPM instead of PNG; either way it is the\n"
-            "                  decoder state itself, which is what a check compares\n",
+            "                  decoder state itself, which is what a check compares\n"
+            "  --raw           every frame to stdout as raw RGB24, for a pipe\n"
+            "                  (ffmpeg -f rawvideo -pix_fmt rgb24 -s WxH -i -);\n"
+            "                  the report goes to stderr\n",
             argv[0]);
         return 2;
     }
@@ -62,12 +69,19 @@ int main(int argc, char** argv) {
     const char* outdir = NULL;
     const char* cmpdir = NULL;
     const char* ext = "png";
+    int raw = 0;
     for (int i = 2; i < argc; i++) {
         if (!strcmp(argv[i], "--out") && i+1 < argc) outdir = argv[++i];
         else if (!strcmp(argv[i], "--compare") && i+1 < argc) cmpdir = argv[++i];
         else if (!strcmp(argv[i], "--smooth") && i+1 < argc) i++;   /* v9 option, now a no-op */
         else if (!strcmp(argv[i], "--ppm")) ext = "ppm";
+        else if (!strcmp(argv[i], "--raw")) raw = 1;
     }
+    /* With --raw stdout carries the frames: the report goes to stderr. */
+    FILE* rep = raw ? stderr : stdout;
+#ifdef _WIN32
+    if (raw) _setmode(_fileno(stdout), _O_BINARY);
+#endif
 
     NvdrvDecoder* dec;
     NvdrvInfo info;
@@ -79,9 +93,9 @@ int main(int argc, char** argv) {
     char** srcs = NULL; int nsrc = 0;
     if (cmpdir) srcs = list_frames(cmpdir, &nsrc);
 
-    printf("%s  %dx%d  %d frames claimed  %d fps  gop %d\n",
+    fprintf(rep, "%s  %dx%d  %d frames claimed  %d fps  gop %d\n",
            in, info.width, info.height, info.frame_count, info.fps, info.gop);
-    if (cmpdir) printf("  frame  tipo     PSNR\n");
+    if (cmpdir) fprintf(rep, "  frame  tipo     PSNR\n");
 
     NvdrImage f;
     f.width = info.width; f.height = info.height;
@@ -99,11 +113,15 @@ int main(int argc, char** argv) {
             if (nvdr_image_load(&src, srcs[shown]) == 0) {
                 double p = nvdr_psnr(&src, &f);
                 psnr_sum += p; psnr_n++;
-                printf("  %5d  %-6s %6.2f dB%s\n", shown,
+                fprintf(rep, "  %5d  %-6s %6.2f dB%s\n", shown,
                        kind == NVDRV_INTRA ? "INTRA" : kind == NVDRV_PRED ? "pred" : kind == NVDRV_PRED2 ? "pred2" : "bi", p,
                        partial ? "   (quadro parcial)" : "");
                 nvdr_image_free(&src);
             }
+        }
+        if (raw && fwrite(f.pixels, 3, (size_t)f.width * f.height, stdout) != (size_t)f.width * f.height) {
+            fprintf(stderr, "stdout closed after %d frames\n", i);
+            break;
         }
         if (outdir) {
             char path[512];
@@ -114,9 +132,9 @@ int main(int argc, char** argv) {
     }
     if (rc < 0) fprintf(stderr, "stream went bad after %d frames\n", i);
 
-    printf("\n  %d frames decodificados", i);
-    if (psnr_n) printf(", PSNR medio %.2f dB", psnr_sum / psnr_n);
-    printf("\n");
+    fprintf(rep, "\n  %d frames decodificados", i);
+    if (psnr_n) fprintf(rep, ", PSNR medio %.2f dB", psnr_sum / psnr_n);
+    fprintf(rep, "\n");
 
     free(f.pixels);
     if (srcs) free_frames(srcs, nsrc);
