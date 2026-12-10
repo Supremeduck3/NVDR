@@ -226,14 +226,20 @@ static int decoded_before(const Canvas* cv, int x, int y, int px, int py) {
     return zorder((px % t) / 4, (py % t) / 4) < zorder((x % t) / 4, (y % t) / 4);
 }
 
-static void dir_predict(const Canvas* cv, int c, int x, int y, int w, int h, int mode, int* P) {
-    if (mode == MODE_INTER) {
-        for (int j = 0; j < h; j++)
-            for (int i = 0; i < w; i++) P[j * w + i] = cv->base[c][(size_t)(y + j) * cv->pw + x + i];
-        return;
-    }
+/* A leaf's references for dir_predict(): the row above (T) and the
+ * column to the left (L), corner first, as decoded so far; and the same
+ * through HEVC's [1 2 1] (Ts, Ls), which the angular and planar modes of
+ * a leaf of 64 pixels or more read. Built once per leaf, when the
+ * encoder tries all its modes (dir_refs() then dir_from_refs()). */
+typedef struct {
+    int T[2 * NVDR_MAX_BLOCK + 1], L[2 * NVDR_MAX_BLOCK + 1];
+    int Ts[2 * NVDR_MAX_BLOCK + 1], Ls[2 * NVDR_MAX_BLOCK + 1];
+} DirRefs;
+
+static void dir_refs(const Canvas* cv, int c, int x, int y, int w, int h, DirRefs* R) {
     const uint8_t* f = cv->full[c];
-    int pw = cv->pw, ne = w + h, T[2 * NVDR_MAX_BLOCK + 1] = { 0 }, L[2 * NVDR_MAX_BLOCK + 1] = { 0 };
+    int pw = cv->pw, ne = w + h, *T = R->T, *L = R->L;
+    memset(T, 0, sizeof(R->T)); memset(L, 0, sizeof(R->L));
     int top = y > cv->slice_top, left = x > 0;   /* nothing above its slice (SLICES) */
     /* T[0] and L[0] are the corner, then w + h samples: the row above and
      * on past the leaf while it has been decoded, then its last repeated;
@@ -249,6 +255,19 @@ static void dir_predict(const Canvas* cv, int c, int x, int y, int w, int h, int
     else if (!top) { for (int i = 0; i <= ne; i++) T[i] = L[1]; L[0] = L[1]; }
     else if (!left) { for (int i = 0; i <= ne; i++) L[i] = T[1]; T[0] = T[1]; }
     else T[0] = L[0] = f[(size_t)(y - 1) * pw + x - 1];
+    /* HEVC's [1 2 1] over the references, corner shared. */
+    int *t2 = R->Ts, *l2 = R->Ls;
+    t2[0] = l2[0] = (T[1] + 2 * T[0] + L[1] + 2) >> 2;
+    for (int i = 1; i < ne; i++) {
+        t2[i] = (T[i - 1] + 2 * T[i] + T[i + 1] + 2) >> 2;
+        l2[i] = (L[i - 1] + 2 * L[i] + L[i + 1] + 2) >> 2;
+    }
+    t2[ne] = T[ne]; l2[ne] = L[ne];
+}
+
+static void dir_from_refs(const DirRefs* R, int w, int h, int mode, int* P) {
+    const int* T = R->T;
+    const int* L = R->L;
     if (mode >= MODE_FILTER) {
         int B[NVDR_MAX_BLOCK + 2][NVDR_MAX_BLOCK + 1];
         const int8_t (*tp)[7] = FI_TAPS[mode - MODE_FILTER];
@@ -280,17 +299,7 @@ static void dir_predict(const Canvas* cv, int c, int x, int y, int w, int h, int
             }
         return;
     }
-    if (w * h >= 64 && mode != 0) {
-        /* HEVC's [1 2 1] over the references, corner shared. */
-        int t2[2 * NVDR_MAX_BLOCK + 1], l2[2 * NVDR_MAX_BLOCK + 1];
-        t2[0] = l2[0] = (T[1] + 2 * T[0] + L[1] + 2) >> 2;
-        for (int i = 1; i < ne; i++) {
-            t2[i] = (T[i - 1] + 2 * T[i] + T[i + 1] + 2) >> 2;
-            l2[i] = (L[i - 1] + 2 * L[i] + L[i + 1] + 2) >> 2;
-        }
-        t2[ne] = T[ne]; l2[ne] = L[ne];
-        memcpy(T, t2, sizeof(int) * (ne + 1)); memcpy(L, l2, sizeof(int) * (ne + 1));
-    }
+    if (w * h >= 64 && mode != 0) { T = R->Ts; L = R->Ls; }
     if (mode == 1) {
         /* Planar, as VVC writes it for any shape. */
         int lw = log2_int(w), lh = log2_int(h);
@@ -308,6 +317,18 @@ static void dir_predict(const Canvas* cv, int c, int x, int y, int w, int h, int
     angular(L, T, h, w, MODE_ANGLE[mode], tmp);
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++) P[j * w + i] = tmp[i * h + j];
+}
+
+
+static void dir_predict(const Canvas* cv, int c, int x, int y, int w, int h, int mode, int* P) {
+    if (mode == MODE_INTER) {
+        for (int j = 0; j < h; j++)
+            for (int i = 0; i < w; i++) P[j * w + i] = cv->base[c][(size_t)(y + j) * cv->pw + x + i];
+        return;
+    }
+    DirRefs R;
+    dir_refs(cv, c, x, y, w, h, &R);
+    dir_from_refs(&R, w, h, mode, P);
 }
 
 /* A leaf painted with a prediction moved by `offset`, and no texture. */

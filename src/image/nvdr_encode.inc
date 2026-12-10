@@ -449,8 +449,10 @@ static double code_leaf(Enc* e, Sink* s0, Sink* s1, int x, int y, int w, int h, 
             int cand[1 + DIR_TRIED] = { 0 }, nc = 1;
             int pr[NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
             double sc_best[DIR_TRIED];
+            DirRefs R;   /* the references once, every mode from them */
+            dir_refs(cv, 0, x, y, w, h, &R);
             for (int m = 1; m < NVDR_MODES; m++) {
-                dir_predict(cv, 0, x, y, w, h, m, pr);
+                dir_from_refs(&R, w, h, m, pr);
                 double sat = satd_leaf(e->p->src[0], cv->pw, x, y, w, h, pr);
                 int k = nc - 1;
                 if (k < DIR_TRIED) { cand[nc++] = m; sc_best[k] = sat; }
@@ -475,8 +477,10 @@ static double code_leaf(Enc* e, Sink* s0, Sink* s1, int x, int y, int w, int h, 
             const Canvas* cv = &e->p->cv;
             int pr[NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
             double sc_best[DIR_TRIED];
+            DirRefs R;   /* the references once, every mode from them */
+            dir_refs(cv, 0, x, y, w, h, &R);
             for (int m = 1; m < NVDR_MODES; m++) {
-                dir_predict(cv, 0, x, y, w, h, m, pr);
+                dir_from_refs(&R, w, h, m, pr);
                 double sat = satd_leaf(e->p->src[0], cv->pw, x, y, w, h, pr);
                 int k = nc - 1;
                 if (k < DT) { cand[nc++] = m; sc_best[k] = sat; }
@@ -818,14 +822,17 @@ static double search(Enc* e, int x, int y, int n, double budget) {
     int can_split = n > cv->min_block, flagged = whole && can_halve(cv, n), halves = flagged && e->try_halves;
     int sc = size_class(n), tree = cv->comp0 ? 1 : 0, choice = 1;
     double best = 1e300, split_cost = 0.0;
+    /* A node's two saved copies, one pair per block size: a node's
+     * children are smaller, so the copies of the nodes open at once never
+     * share a buffer. Per thread, as slices are searched side by side. */
+    static _Thread_local uint8_t keep_buf[2][NSIZES][12 * NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
     uint8_t *kept = NULL, *orig = NULL;
     int stop = 0;
 
     if (whole) {
         if (halves) {
-            orig = (uint8_t*)malloc((size_t)12 * n * n);
-            if (orig) save_block(cv, x, y, n, orig);
-            else halves = 0;
+            orig = keep_buf[0][sc];
+            save_block(cv, x, y, n, orig);
         }
         Sink s0 = { NULL, 0 }, s1[2] = { { NULL, 0 }, { NULL, 0 } };
         if (can_split) put_bit(&s0, split_model(&e->cm, cv, n), 0);
@@ -846,9 +853,9 @@ static double search(Enc* e, int x, int y, int n, double budget) {
          * frames it cost 0.9 to 1.1%, and in an album's residuals 3.9%. */
         stop = !tex && !cv->inter && P->skip_lambda == 0.0;
         if (stop) halves = 0;
-        if (!can_split) { P->split[id] = 0; free(orig); return best; }
-        kept = (uint8_t*)malloc((size_t)12 * n * n);
-        if (kept) save_block(cv, x, y, n, kept);
+        if (!can_split) { P->split[id] = 0; return best; }
+        kept = keep_buf[1][sc];
+        save_block(cv, x, y, n, kept);
         for (int down = 0; halves && down < 2; down++) {
             int m = n / 2;
             load_block(cv, x, y, n, orig);
@@ -868,11 +875,10 @@ static double search(Enc* e, int x, int y, int n, double budget) {
             }
         }
         if (orig) load_block(cv, x, y, n, orig);
-        free(orig);
     }
 
     if (whole && stop && kept) {
-        load_block(cv, x, y, n, kept); free(kept); P->split[id] = choice; return best;
+        load_block(cv, x, y, n, kept); P->split[id] = choice; return best;
     }
     Sink s0 = { NULL, 0 };
     if (whole) put_bit(&s0, split_model(&e->cm, cv, n), 1);
@@ -886,11 +892,9 @@ static double search(Enc* e, int x, int y, int n, double budget) {
 
     if (whole && kept && best <= split_cost) {
         load_block(cv, x, y, n, kept);
-        free(kept);
         P->split[id] = choice;
         return best;
     }
-    free(kept);
     P->split[id] = 1;
     return split_cost;
 }
