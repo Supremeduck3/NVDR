@@ -3977,6 +3977,49 @@ the ranking favours what PSNR rewards. It is the default now (`effort`
 who want every last decibel should pass. Predicted frames are as
 before.
 
+## Speed: the costed cuts
+
+The second half of the speed review: changes allowed to move the file.
+
+- Forward DCT by its symmetry (fdct_n()): the sums and differences of
+  mirrored inputs, the even rows the half-size DCT of the sums
+  (recursively), the odd rows a product with the odd half of the matrix.
+  Exact in arithmetic, the doubles summed in another order. Directional
+  encode 13% faster; the test pictures came out the same size and PSNR,
+  one of 16 hashed encodes moved in its last bits.
+- --effort 1: 5/4/3/2 directions by size, the screen at 1.15 times the
+  best, other transform types within 3% and never on half leaves. 1.4 to
+  1.7x faster than effort 2, but up to 4 points of SSIMULACRA2 lower on
+  iss_soyuz and iss_aurora: an option only.
+- Chroma auto, directional: the progressive coder's two pictures decide
+  when their costs are 3.5% apart or more. Measured on ten photographs:
+  4:4:4 over 4:2:0 cost 1.041 to 1.090 times where the two coders agreed
+  (4:2:0), 1.022 to 1.025 on the three where the directional coder took
+  4:4:4 and the progressive one 4:2:0. Clear cases: one directional
+  encode instead of two, 2 to 3x faster; close ones as before plus the
+  trial, about 6 to 10% slower.
+- Screens and diagrams, directional: with a palette, or half the pixels
+  the same as their left neighbour, the progressive picture is coded and
+  an exact container costing under half of its cost is kept without a
+  directional encode (a directional picture is never twice as good). A
+  1000x700 screen: 2.5 s -> 0.45 s, the same file. A fifth of the pixels
+  (looks_drawn()) let iss_station in, for 25% more time.
+- Entropy coder inline, the decoder branch-free: the same bits, 1080p
+  decode 93 -> 87 ms on one core; nvdr.wasm 124 -> 139 KB.
+- Lossless copy search on packed pixels: no faster (33 to 100 ms per
+  picture already); left.
+- Web: showRGB writes a 32-bit word per pixel, 31.6 -> 13.0 ms for a
+  1080p frame. Server: ffmpeg's frames as PNG at zlib level 1, the sound
+  cut while the frames are coded.
+- Albums without the fluid context: each photo's own encode in batches
+  of 8 across the cores, the prediction in order. 7 photos 5.2 -> 3.0 s,
+  the same file.
+
+Not done: decoding several GOPs of a sequence at once, Web Workers per
+slice in the browser, incremental decoding of a stream as it arrives,
+faster image libraries (libjpeg-turbo, libspng), a shared library for
+bench.py.
+
 ## Speed: a review checked against the profile
 
 An outside review of where the time goes (VELOCIDADE.md, not kept) was
