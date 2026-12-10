@@ -89,6 +89,7 @@ static int palette_build(const NvdrImage* img, uint8_t pal[PALETTE_MAX][3], uint
             key[s] = c; slot_of[s] = (int16_t)n; colour[n++] = c;
         }
         count[s]++;
+        ix[i] = (uint8_t)slot_of[s];   /* first seen order; ranked below */
     }
     /* Most frequent first: the tree learns the common indices fastest. */
     uint32_t freq[PALETTE_MAX];
@@ -108,13 +109,7 @@ static int palette_build(const NvdrImage* img, uint8_t pal[PALETTE_MAX][3], uint
         uint32_t c = colour[order[i]];
         pal[i][0] = (uint8_t)(c >> 16); pal[i][1] = (uint8_t)(c >> 8); pal[i][2] = (uint8_t)c;
     }
-    for (size_t i = 0; i < np; i++) {
-        const uint8_t* p = img->pixels + i * 3;
-        uint32_t c = (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
-        uint32_t s = (c * 2654435761u) >> 20;
-        while (key[s] != c) s = (s + 1) & (SLOTS - 1);
-        ix[i] = (uint8_t)rank[slot_of[s]];
-    }
+    for (size_t i = 0; i < np; i++) ix[i] = (uint8_t)rank[ix[i]];
     return n;
 }
 

@@ -219,7 +219,11 @@ static int ll_get_value(NvdrDecoder* dec, LosslessModels* m, int c, int k0, int 
 }
 
 /* The lossless container of `img`; -1 only on no memory. */
-static int lossless_encode(const NvdrImage* img, uint8_t** out_buf, size_t* out_len, NvdrHeader* hdr_out) {
+/* `budget`, when not 0, is a container size it is no use reaching: the
+ * encode gives up (returns -1) once its bytes get there, which on a
+ * photograph is a few rows in (nvdr_encode_mem_ctx()). */
+static int lossless_encode(const NvdrImage* img, uint8_t** out_buf, size_t* out_len, NvdrHeader* hdr_out,
+                           size_t budget) {
     *out_buf = NULL; *out_len = 0;
     tables_init();    /* bitcost, for the colour cache's choice */
     int w = img->width, h = img->height;
@@ -244,7 +248,8 @@ static int lossless_encode(const NvdrImage* img, uint8_t** out_buf, size_t* out_
     size_t run_end = 0;   /* inside a copy up to here */
     int32_t cache[256];
     for (int k = 0; k < 256; k++) cache[k] = -1;
-    for (int y = 0; y < h; y++)
+    int over = 0;
+    for (int y = 0; y < h && !over; y++, over = budget && NVDR_HEADER_SIZE + enc.count >= budget)
         for (int x = 0; x < w; x++) {
             size_t i = (size_t)y * w + x;
             if (i) cache[ll_slot(P[0][i - 1], P[1][i - 1], P[2][i - 1])] = (int32_t)(i - 1);
@@ -325,7 +330,7 @@ static int lossless_encode(const NvdrImage* img, uint8_t** out_buf, size_t* out_
     free(head); free(chain);
     free(E[0]); free(E[1]); free(E[2]);
     free(P[0]); free(P[1]); free(P[2]); free(m);
-    if (nvdr_enc_finish(&enc) != 0) { nvdr_enc_free(&enc); return -1; }
+    if (over || nvdr_enc_finish(&enc) != 0) { nvdr_enc_free(&enc); return -1; }
     uint8_t* buf = (uint8_t*)malloc(NVDR_HEADER_SIZE + enc.count);
     if (!buf) { nvdr_enc_free(&enc); return -1; }
     memset(buf, 0, NVDR_HEADER_SIZE);

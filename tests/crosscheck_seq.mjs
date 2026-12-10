@@ -14,6 +14,7 @@
  *
  * (--wasm, which this once needed, is still accepted.)
  */
+import { fileURLToPath } from 'node:url';
 import { readFileSync, mkdtempSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -27,7 +28,7 @@ if (!container) {
     process.exit(2);
 }
 await loadWasmBytes(readFileSync(new URL('../web/public/nvdr.wasm', import.meta.url)));
-const decoder = new URL('../build/nvdrv_decode', import.meta.url).pathname;
+const decoder = fileURLToPath(new URL('../build/nvdrv_decode', import.meta.url)) + (process.platform === 'win32' ? '.exe' : '');
 
 function readPPM(path) {
     const buf = readFileSync(path);

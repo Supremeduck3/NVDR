@@ -63,7 +63,7 @@ int nvdr_enc_init(NvdrEncoder* enc, size_t expected_bytes) {
     return enc->bytes ? 0 : -1;
 }
 
-static void enc_shift_low(NvdrEncoder* enc) {
+void nvdr_enc_shift_low(NvdrEncoder* enc) {
     if ((uint32_t)enc->low < 0xFF000000u || (int)(enc->low >> 32) != 0) {
         uint8_t carry = (uint8_t)(enc->low >> 32);
         uint8_t temp = enc->cache;
@@ -77,19 +77,6 @@ static void enc_shift_low(NvdrEncoder* enc) {
     enc->low = (uint32_t)enc->low << 8;
 }
 
-void nvdr_enc_bit(NvdrEncoder* enc, NvdrProb* prob, int bit) {
-    uint32_t bound = (enc->range >> NVDR_PROB_BITS) * nvdr_prob(*prob);
-    if (!bit) enc->range = bound;
-    else {
-        enc->low += bound;
-        enc->range -= bound;
-    }
-    nvdr_prob_update(prob, bit);
-    while (enc->range < TOP_VALUE) {
-        enc->range <<= 8;
-        enc_shift_low(enc);
-    }
-}
 
 void nvdr_enc_direct(NvdrEncoder* enc, uint32_t value, int bit_count) {
     while (bit_count > 0) {
@@ -98,7 +85,7 @@ void nvdr_enc_direct(NvdrEncoder* enc, uint32_t value, int bit_count) {
         enc->low += enc->range & (0u - ((value >> bit_count) & 1u));
         while (enc->range < TOP_VALUE) {
             enc->range <<= 8;
-            enc_shift_low(enc);
+            nvdr_enc_shift_low(enc);
         }
     }
 }
@@ -163,7 +150,7 @@ double nvdr_slope_bits(int value) {
 }
 
 int nvdr_enc_finish(NvdrEncoder* enc) {
-    for (int i = 0; i < 5; i++) enc_shift_low(enc);
+    for (int i = 0; i < 5; i++) nvdr_enc_shift_low(enc);
     return enc->failed ? -1 : 0;
 }
 
@@ -174,10 +161,6 @@ void nvdr_enc_free(NvdrEncoder* enc) {
 
 /* ================================================================ decoder */
 
-static uint8_t dec_next(NvdrDecoder* dec) {
-    if (dec->pos >= dec->size) { dec->overrun = 1; return 0; }
-    return dec->bytes[dec->pos++];
-}
 
 void nvdr_dec_init(NvdrDecoder* dec, const uint8_t* bytes, size_t size) {
     memset(dec, 0, sizeof(*dec));
@@ -186,31 +169,10 @@ void nvdr_dec_init(NvdrDecoder* dec, const uint8_t* bytes, size_t size) {
     dec->range = 0xFFFFFFFFu;
     /* The encoder's first byte is always zero — an artefact of cache
      * starting empty — so five are consumed and the first discarded. */
-    for (int i = 0; i < 5; i++) dec->code = (dec->code << 8) | dec_next(dec);
+    for (int i = 0; i < 5; i++) dec->code = (dec->code << 8) | nvdr_dec_next(dec);
 }
 
-static void dec_normalize(NvdrDecoder* dec) {
-    while (dec->range < TOP_VALUE) {
-        dec->range <<= 8;
-        dec->code = (dec->code << 8) | dec_next(dec);
-    }
-}
 
-int nvdr_dec_bit(NvdrDecoder* dec, NvdrProb* prob) {
-    uint32_t bound = (dec->range >> NVDR_PROB_BITS) * nvdr_prob(*prob);
-    int bit;
-    if (dec->code < bound) {
-        dec->range = bound;
-        bit = 0;
-    } else {
-        dec->code -= bound;
-        dec->range -= bound;
-        bit = 1;
-    }
-    nvdr_prob_update(prob, bit);
-    dec_normalize(dec);
-    return bit;
-}
 
 uint32_t nvdr_dec_direct(NvdrDecoder* dec, int bit_count) {
     uint32_t result = 0;
@@ -219,7 +181,7 @@ uint32_t nvdr_dec_direct(NvdrDecoder* dec, int bit_count) {
         dec->code -= dec->range;
         uint32_t mask = 0u - (dec->code >> 31);   /* all ones when it went negative */
         dec->code += dec->range & mask;
-        dec_normalize(dec);
+        nvdr_dec_normalize(dec);
         result = (result << 1) + mask + 1;
     }
     return result;

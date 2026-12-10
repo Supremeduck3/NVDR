@@ -89,8 +89,7 @@ check: $(TOOLS)
 # Mutates real containers and decodes them under AddressSanitizer and
 # UndefinedBehaviorSanitizer. Any out-of-bounds access stops it with the
 # offending input left in fuzz_last_input.bin.
-build/fuzz_nvdr: tests/fuzz.c src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H)
-	@mkdir -p build
+build/fuzz_nvdr: tests/fuzz.c src/album/nvda.c src/album/nvda.h $(SEQ) $(SEQ_H) | build
 	$(CC) -std=c11 -g -O1 -fsanitize=address,undefined -fno-sanitize-recover=all \
 	    $(INC) $(OPENMP) -o $@ tests/fuzz.c src/album/nvda.c $(SEQ) $(LDLIBS)
 
@@ -98,12 +97,10 @@ fuzz: build/fuzz_nvdr
 
 # The models a sequence starts from, from the encoder's NVDRV_DUMP runs
 # (it includes nvdr.c itself, for the models' layout).
-build/seqpriors: research/seqpriors.c $(CODEC) $(HEADERS)
-	mkdir -p build
+build/seqpriors: research/seqpriors.c $(CODEC) $(HEADERS) | build
 	$(CC) $(CFLAGS) $(INC) -o $@ research/seqpriors.c src/common/entropy.c src/common/grain.c src/common/restore.c src/common/extras.c $(LDLIBS)
 
-build/convert: research/convert.c $(CODEC) $(HEADERS)
-	mkdir -p build
+build/convert: research/convert.c $(CODEC) $(HEADERS) | build
 	$(CC) $(CFLAGS) -o $@ research/convert.c $(CODEC) $(LDLIBS)
 
 # NVDR against the browser's JPEG and WebP, and AVIF, JPEG XL and HEIC

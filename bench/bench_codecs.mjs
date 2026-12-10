@@ -34,12 +34,13 @@
  * (research/addnoise.mjs). Results go to data/output/bench/: the
  * curves in results.json, the BD-rate table in results.md.
  */
+import { fileURLToPath } from 'node:url';
 import { execFileSync, execSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, statSync, readdirSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { readPPM, writePPM, addNoise } from './analysis/addnoise.mjs';
+import { readPPM, writePPM, addNoise } from '../research/addnoise.mjs';
 
-const ROOT = new URL('..', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = join(ROOT, 'data', 'output', 'bench');
 const SRC = join(OUT, 'src');
 mkdirSync(SRC, { recursive: true });

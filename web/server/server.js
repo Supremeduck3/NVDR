@@ -301,7 +301,7 @@ function ffmpegFrames(input, framesDir, seconds, maxWidth, done) {
         const args = ['-hide_banner', '-loglevel', 'error', '-i', input,
                       '-map', '0:v:0', '-t', String(seconds), '-frames:v', '900',
                       '-vf', `scale='min(${maxWidth},iw)':-2`,
-                      '-f', 'image2', path.join(framesDir, 'f%04d.png')];
+                      '-compression_level', '1', '-f', 'image2', path.join(framesDir, 'f%04d.png')];
         execFile(FFMPEG, args, { timeout: 300000 }, (err, _out, stderr) => {
             if (err && err.code === 'ENOENT') return done(err);
             if (err) return done(new Error((stderr || err.message).trim()));
@@ -508,24 +508,29 @@ function encodeVideo(encoder, framesDir, outPath, args, done) {
  * after the frames (SOUND in nvdrv.h). Only ffmpeg does this; without it,
  * or without a sound track in the upload, the sequence stays silent.
  */
-function addSound(input, outPath, seconds, done) {
+/* The sound alone, into `${outPath}.webm` (null when there is none): it
+ * runs while the frames are coded, and is appended after them. */
+function soundOf(input, outPath, seconds, done) {
     const sound = `${outPath}.webm`;
     execFile(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', '-i', input, '-t', String(seconds), '-vn',
-                      '-c:a', 'libopus', '-b:a', '64k', '-f', 'webm', sound], { timeout: 120000 }, (err) => {
-        let added = false;
-        try {
-            const data = err ? null : fs.readFileSync(sound);
-            if (data && data.length > 200) {
-                const mime = Buffer.from('audio/webm'), len = Buffer.alloc(4);
-                len.writeUInt32LE(data.length);
-                fs.appendFileSync(outPath, Buffer.concat([Buffer.from([0xff]), Buffer.from('NVAU'),
-                                                          Buffer.from([mime.length]), mime, len, data]));
-                added = true;
-            }
-        } catch { /* silent */ }
-        safeUnlink(sound);
-        done(added);
-    });
+                      '-c:a', 'libopus', '-b:a', '64k', '-f', 'webm', sound], { timeout: 120000 },
+             (err) => done(err ? null : sound));
+}
+
+function appendSound(outPath, sound, done) {
+    let added = false;
+    try {
+        const data = sound ? fs.readFileSync(sound) : null;
+        if (data && data.length > 200) {
+            const mime = Buffer.from('audio/webm'), len = Buffer.alloc(4);
+            len.writeUInt32LE(data.length);
+            fs.appendFileSync(outPath, Buffer.concat([Buffer.from([0xff]), Buffer.from('NVAU'),
+                                                      Buffer.from([mime.length]), mime, len, data]));
+            added = true;
+        }
+    } catch { /* silent */ }
+    if (sound) safeUnlink(sound);
+    done(added);
 }
 
 function handleVideo(req, res) {
@@ -572,11 +577,22 @@ function handleVideo(req, res) {
 
             // A target rate, when the page asks for one, takes the quality's place.
             const kbps = /^[1-9]\d{1,5}$/.test(req.headers['x-kbps'] || '') ? ['--kbps', req.headers['x-kbps']] : [];
+            // The sound is cut while the frames are coded, not after.
+            const wantSound = req.headers['x-sound'] !== '0';
+            let sound = undefined, soundWait = null;
+            if (wantSound) soundOf(inputPath, outPath, seconds, (snd) => {
+                sound = snd;
+                if (soundWait) soundWait();
+            });
+            const soundReady = (cb) => (!wantSound || sound !== undefined) ? cb() : (soundWait = cb);
             encodeVideo(encoder, framesDir, outPath, ['--fps', String(fps), '--q', String(q), ...kbps, ...videoOptions(req)],
                         (err2, stdout, stderr2) => {
-                if (err2) return fail(500, `nvdrv_encode falhou: ${(stderr2 || err2.message).trim()}`);
-                const withSound = req.headers['x-sound'] === '0' ? (cb) => cb(false)
-                                                                 : (cb) => addSound(inputPath, outPath, seconds, cb);
+                if (err2) {
+                    soundReady(() => { if (sound) safeUnlink(sound); });
+                    return fail(500, `nvdrv_encode falhou: ${(stderr2 || err2.message).trim()}`);
+                }
+                const withSound = !wantSound ? (cb) => cb(false)
+                                             : (cb) => soundReady(() => appendSound(outPath, sound, cb));
                 withSound(() => fs.readFile(outPath, (err3, data) => {
                     if (err3) return fail(500, 'nvdrv_encode não produziu saída');
                     // The per-frame report runs a line per frame; keep

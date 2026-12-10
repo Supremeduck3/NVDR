@@ -307,6 +307,12 @@ static void leaf_emit(Enc* e, Sink* s0, Sink* s1, int sc, int mode, int tx,
 static const int EFFORT2_DIRS[4] = { 9, 9, 4, 3 };   /* by size class of the leaf's shorter side */
 #define EFFORT2_SATD_CUT 1.3
 #define EFFORT2_TX_WITHIN 0.10
+/* Effort 1 cuts deeper: fewer directions, a tighter screen, the other
+ * transform types only on modes within 3% of the best and never on half
+ * leaves (doc/NOTEBOOK.md, "Speed: the costed cuts"). */
+static const int EFFORT1_DIRS[4] = { 5, 4, 3, 2 };
+#define EFFORT1_SATD_CUT 1.15
+#define EFFORT1_TX_WITHIN 0.03
 /* Mean squared error per sample above which a leaf of a picture with a
  * base tries the other modes besides INTER. */
 #define INTRA_TRY 16.0
@@ -407,7 +413,8 @@ static double try_modes(Enc* e, int x, int y, int w, int h, const int* cand, int
         for (int ci = 0; ci < nc; ci++) if (jd[ci] < 1e299 && (bi < 0 || jd[ci] < jd[bi])) bi = ci;
         if (bi < 0) break;
         /* SEARCH EFFORT: the rest are further from the best still */
-        if (e->prune && jd[bi] > jbest * (1.0 + EFFORT2_TX_WITHIN)) break;
+        if (e->prune && jd[bi] > jbest * (1.0 + (e->prune > 1 ? EFFORT1_TX_WITHIN : EFFORT2_TX_WITHIN))) break;
+        if (e->prune > 1 && w != h) break;
         int t;
         if (!(e->prune && !jd_tex[bi])) choose_tx(e, x, y, w, h, cand[bi], jd[bi], &t);
         jd[bi] = 1e300;
@@ -442,8 +449,10 @@ static double code_leaf(Enc* e, Sink* s0, Sink* s1, int x, int y, int w, int h, 
             int cand[1 + DIR_TRIED] = { 0 }, nc = 1;
             int pr[NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
             double sc_best[DIR_TRIED];
+            DirRefs R;   /* the references once, every mode from them */
+            dir_refs(cv, 0, x, y, w, h, &R);
             for (int m = 1; m < NVDR_MODES; m++) {
-                dir_predict(cv, 0, x, y, w, h, m, pr);
+                dir_from_refs(&R, w, h, m, pr);
                 double sat = satd_leaf(e->p->src[0], cv->pw, x, y, w, h, pr);
                 int k = nc - 1;
                 if (k < DIR_TRIED) { cand[nc++] = m; sc_best[k] = sat; }
@@ -463,13 +472,15 @@ static double code_leaf(Enc* e, Sink* s0, Sink* s1, int x, int y, int w, int h, 
          * lambda times bits coded. The canvas ends up holding the last
          * tried, so the winner is reconstructed again. */
         int cand[1 + DIR_TRIED] = { 0 }, nc = 1;
-        int DT = e->prune ? EFFORT2_DIRS[size_class(w < h ? w : h)] : DIR_TRIED;
+        int DT = e->prune > 1 ? EFFORT1_DIRS[size_class(w < h ? w : h)] : e->prune ? EFFORT2_DIRS[size_class(w < h ? w : h)] : DIR_TRIED;
         {
             const Canvas* cv = &e->p->cv;
             int pr[NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
             double sc_best[DIR_TRIED];
+            DirRefs R;   /* the references once, every mode from them */
+            dir_refs(cv, 0, x, y, w, h, &R);
             for (int m = 1; m < NVDR_MODES; m++) {
-                dir_predict(cv, 0, x, y, w, h, m, pr);
+                dir_from_refs(&R, w, h, m, pr);
                 double sat = satd_leaf(e->p->src[0], cv->pw, x, y, w, h, pr);
                 int k = nc - 1;
                 if (k < DT) { cand[nc++] = m; sc_best[k] = sat; }
@@ -484,7 +495,7 @@ static double code_leaf(Enc* e, Sink* s0, Sink* s1, int x, int y, int w, int h, 
             /* SEARCH EFFORT: directions far worse than the best one go */
             if (e->prune && nc > 2) {
                 int keep = 2;
-                while (keep < nc && sc_best[keep - 1] <= sc_best[0] * EFFORT2_SATD_CUT) keep++;
+                while (keep < nc && sc_best[keep - 1] <= sc_best[0] * (e->prune > 1 ? EFFORT1_SATD_CUT : EFFORT2_SATD_CUT)) keep++;
                 nc = keep;
             }
         }
@@ -811,14 +822,17 @@ static double search(Enc* e, int x, int y, int n, double budget) {
     int can_split = n > cv->min_block, flagged = whole && can_halve(cv, n), halves = flagged && e->try_halves;
     int sc = size_class(n), tree = cv->comp0 ? 1 : 0, choice = 1;
     double best = 1e300, split_cost = 0.0;
+    /* A node's two saved copies, one pair per block size: a node's
+     * children are smaller, so the copies of the nodes open at once never
+     * share a buffer. Per thread, as slices are searched side by side. */
+    static _Thread_local uint8_t keep_buf[2][NSIZES][12 * NVDR_MAX_BLOCK * NVDR_MAX_BLOCK];
     uint8_t *kept = NULL, *orig = NULL;
     int stop = 0;
 
     if (whole) {
         if (halves) {
-            orig = (uint8_t*)malloc((size_t)12 * n * n);
-            if (orig) save_block(cv, x, y, n, orig);
-            else halves = 0;
+            orig = keep_buf[0][sc];
+            save_block(cv, x, y, n, orig);
         }
         Sink s0 = { NULL, 0 }, s1[2] = { { NULL, 0 }, { NULL, 0 } };
         if (can_split) put_bit(&s0, split_model(&e->cm, cv, n), 0);
@@ -839,9 +853,9 @@ static double search(Enc* e, int x, int y, int n, double budget) {
          * frames it cost 0.9 to 1.1%, and in an album's residuals 3.9%. */
         stop = !tex && !cv->inter && P->skip_lambda == 0.0;
         if (stop) halves = 0;
-        if (!can_split) { P->split[id] = 0; free(orig); return best; }
-        kept = (uint8_t*)malloc((size_t)12 * n * n);
-        if (kept) save_block(cv, x, y, n, kept);
+        if (!can_split) { P->split[id] = 0; return best; }
+        kept = keep_buf[1][sc];
+        save_block(cv, x, y, n, kept);
         for (int down = 0; halves && down < 2; down++) {
             int m = n / 2;
             load_block(cv, x, y, n, orig);
@@ -861,11 +875,10 @@ static double search(Enc* e, int x, int y, int n, double budget) {
             }
         }
         if (orig) load_block(cv, x, y, n, orig);
-        free(orig);
     }
 
     if (whole && stop && kept) {
-        load_block(cv, x, y, n, kept); free(kept); P->split[id] = choice; return best;
+        load_block(cv, x, y, n, kept); P->split[id] = choice; return best;
     }
     Sink s0 = { NULL, 0 };
     if (whole) put_bit(&s0, split_model(&e->cm, cv, n), 1);
@@ -879,11 +892,9 @@ static double search(Enc* e, int x, int y, int n, double budget) {
 
     if (whole && kept && best <= split_cost) {
         load_block(cv, x, y, n, kept);
-        free(kept);
         P->split[id] = choice;
         return best;
     }
-    free(kept);
     P->split[id] = 1;
     return split_cost;
 }
@@ -1167,6 +1178,8 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
                     : (double*)malloc(sizeof(double) * cv->pw * cv->ph);
             if (!full[c]) goto done;
         }
+        /* each pixel on its own: one band of rows per core, the same planes */
+        #pragma omp parallel for schedule(static) if ((size_t)cv->pw * cv->ph >= 65536)
         for (int y = 0; y < cv->ph; y++)
             for (int x = 0; x < cv->pw; x++) {
                 int sx = x < cv->w ? x : cv->w - 1, sy = y < cv->h ? y : cv->h - 1;
@@ -1204,7 +1217,7 @@ static int encode_mode_at(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
     e.deadzone = cfg.deadzone;
     e.try_halves = cfg.halves;
     e.tx_modes = cfg.tx_modes;
-    e.prune = cfg.effort < 3 && !cfg.base && !cfg.residual && !ctx;
+    e.prune = cfg.effort < 3 && !cfg.base && !cfg.residual && !ctx ? (cfg.effort <= 1 ? 2 : 1) : 0;
     e.fast_rank = cfg.fast_rank || e.prune;
     e.rdoq = cfg.rdoq;
     e.hf = cfg.residual || cfg.base || !(cfg.hf_weight > 0) ? 0.0 : cfg.hf_weight;
@@ -1449,6 +1462,7 @@ static int add_restoration(uint8_t** buf, size_t* len, NvdrHeader* h, const Enc*
             fit.full_src[c] = full[c];
             fit.lambda[c] = e->part[0].lambda_base;
         }
+        #pragma omp parallel for schedule(static) if ((size_t)cv->w * cv->h >= 65536)
         for (int y = 0; y < cv->h; y++)
             for (int x = 0; x < cv->w; x++) {
                 double o[3];
@@ -1503,7 +1517,9 @@ static void to_planes(const unsigned char* p, double* o, int xyb) {
 static double* planes_of(const NvdrImage* img, int xyb) {
     size_t n = (size_t)img->width * img->height;
     double* o = (double*)malloc(sizeof(double) * 3 * n);
-    if (o) for (size_t i = 0; i < n; i++) to_planes(img->pixels + i * 3, o + 3 * i, xyb);
+    if (!o) return NULL;
+    #pragma omp parallel for schedule(static) if (n >= 65536)
+    for (long long i = 0; i < (long long)n; i++) to_planes(img->pixels + i * 3, o + 3 * i, xyb);
     return o;
 }
 
@@ -1513,7 +1529,8 @@ static double chroma_halving_mse(const NvdrImage* img, int xyb, const double* re
     double* d = (double*)malloc(sizeof(double) * cw * ch);
     double total = 0;
     if (!both || !d) { free(both); free(d); return 1e9; }
-    for (size_t i = 0; i < (size_t)w * h; i++) {   /* one conversion for both planes */
+    #pragma omp parallel for schedule(static) if ((size_t)w * h >= 65536)
+    for (long long i = 0; i < (long long)w * h; i++) {   /* one conversion for both planes */
         double t[3];
         const double* o = ref ? ref + 3 * i : (to_planes(img->pixels + i * 3, t, xyb), t);
         both[i] = o[1]; both[(size_t)w * h + i] = o[2];
@@ -1588,6 +1605,13 @@ static double container_cost(const uint8_t* buf, size_t len, const NvdrImage* im
 static int encode_mode(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
                        const NvdrConfig* cfg, NvdrHeader* hdr_out, NvdrContext* ctx);
 
+/* The last chroma choice's cost of 4:4:4 over 4:2:0 (0: none made), for
+ * a directional picture's shortcut; and how far apart they must be to be
+ * trusted. */
+static _Thread_local double chroma_ratio;
+#define SMALL_TWO_AT_ONCE (512 * 512)
+#define CHROMA_TRUST 0.035
+
 static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
                          const NvdrConfig* cfg_in, NvdrHeader* hdr_out, NvdrContext* ctx) {
     *out_buf = NULL; *out_len = 0;
@@ -1633,6 +1657,30 @@ static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* im
         return encode_mode(out_buf, out_len, img, &cfg, hdr_out, ctx);
     }
 
+    /* A directional picture asks the progressive coder first, some twenty
+     * times cheaper: where its two pictures' costs are far apart the
+     * directional ones' are too, and only the cheaper mode is coded
+     * directionally. Where they are close the two coders can disagree
+     * (4:4:4 coded directionally and 4:2:0 progressively, at 2.2 to 2.5%
+     * apart on three test pictures, where they agreed from 4.1% on), so
+     * both are coded directionally as before (doc/NOTEBOOK.md, "Speed:
+     * the costed cuts"). */
+    if (cfg.directional && !ctx && !cfg.base) {
+        NvdrConfig trial = cfg;
+        trial.directional = 0;
+        trial.chroma420 = NVDR_CHROMA_AUTO;
+        uint8_t* tb = NULL; size_t tl = 0;
+        NvdrHeader th;
+        chroma_ratio = 0;
+        if (encode_chroma(&tb, &tl, img, &trial, &th, NULL) != 0) { free(ref); return -1; }
+        free(tb);
+        double r = chroma_ratio;
+        if (r > 0 && (r > 1.0 + CHROMA_TRUST || r < 1.0)) {
+            free(ref);
+            cfg.chroma420 = r > 1.0;
+            return encode_mode(out_buf, out_len, img, &cfg, hdr_out, ctx);
+        }
+    }
     /* Both ways, each from the context as it was, and the cheaper kept
      * with the context it leaves. */
     NvdrContext* start = ctx ? nvdr_context_new() : NULL;
@@ -1648,16 +1696,38 @@ static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* im
     NvdrConfig c444 = cfg;
     c444.chroma420 = 0;
     int rc = -1;
-    if (encode_mode(&a, &alen, img, &cfg, &ha, ctx) == 0 &&
-        encode_mode(&b, &blen, img, &c444, &hb, other) == 0) {
-        int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
-        double lambda = cfg.lambda_k * (double)q * q;
+    int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
+    double lambda = cfg.lambda_k * (double)q * q;
+    double wcw = cfg.aq > 0 || cfg.hf_weight > 0 || cfg.fq_luma || cfg.fq_chroma ? CHROMA_AUTO_WEIGHT_EYE
+                                                                             : CHROMA_AUTO_WEIGHT;
+    int ra = -1, rb = -1;
+    double ja = 0, jb = 0;
+    if (!ctx && (size_t)img->width * img->height < SMALL_TWO_AT_ONCE) {
+        /* A small picture's encode barely spreads over the cores (no
+         * slices below 512x512): its two modes side by side instead, each
+         * with its cost. The same two pictures, the same choice. */
+        #pragma omp parallel sections
+        {
+            #pragma omp section
+            {
+                ra = encode_mode(&a, &alen, img, &cfg, &ha, NULL);
+                if (ra == 0) ja = container_cost(a, alen, img, NULL, lambda, wcw, xyb, ref);
+            }
+            #pragma omp section
+            {
+                rb = encode_mode(&b, &blen, img, &c444, &hb, NULL);
+                if (rb == 0) jb = container_cost(b, blen, img, NULL, lambda, wcw, xyb, ref);
+            }
+        }
+    } else if ((ra = encode_mode(&a, &alen, img, &cfg, &ha, ctx)) == 0 &&
+               (rb = encode_mode(&b, &blen, img, &c444, &hb, other)) == 0) {
         if (ctx) nvdr_context_copy(check, start);
-        double wcw = cfg.aq > 0 || cfg.hf_weight > 0 || cfg.fq_luma || cfg.fq_chroma ? CHROMA_AUTO_WEIGHT_EYE
-                                                                                 : CHROMA_AUTO_WEIGHT;
-        double ja = container_cost(a, alen, img, check, lambda, wcw, xyb, ref);
+        ja = container_cost(a, alen, img, check, lambda, wcw, xyb, ref);
         if (ctx) nvdr_context_copy(check, start);
-        double jb = container_cost(b, blen, img, check, lambda, wcw, xyb, ref);
+        jb = container_cost(b, blen, img, check, lambda, wcw, xyb, ref);
+    }
+    if (ra == 0 && rb == 0) {
+        chroma_ratio = ja > 0 ? jb / ja : 0;
         if (jb < ja) {
             free(a); a = b; alen = blen; b = NULL; ha = hb;
             if (ctx) nvdr_context_copy(ctx, other);
@@ -1707,14 +1777,15 @@ static int encode_picture(uint8_t** out_buf, size_t* out_len, const NvdrImage* i
 
 /* Whether a picture looks drawn rather than photographed: a fifth of its
  * pixels or more exactly the same as the one to their left. */
-static int looks_drawn(const NvdrImage* img) {
+static int looks_drawn_by(const NvdrImage* img, int part) {
     size_t same = 0, n = 0;
     for (int y = 0; y < img->height; y++) {
         const unsigned char* r = img->pixels + (size_t)y * img->width * 3;
         for (int x = 1; x < img->width; x++, n++) same += !memcmp(r + 3 * x, r + 3 * x - 3, 3);
     }
-    return n && same * 5 >= n;
+    return n && same * part >= n;
 }
+static int looks_drawn(const NvdrImage* img) { return looks_drawn_by(img, 5); }
 
 /* The quadtree's picture, or an exact one (the palette's, or the lossless
  * container's, whichever is smaller) when that costs less: no error, so
@@ -1742,25 +1813,81 @@ int nvdr_encode_mem_ctx(uint8_t** out_buf, size_t* out_len, const NvdrImage* img
     uint8_t* x = NULL; size_t xlen = 0;
     NvdrHeader xh;
     if (cfg.palette) palette_encode(img, &x, &xlen, &xh);
-    if (cfg.lossless == NVDR_LOSSLESS_ON || (cfg.lossless && looks_drawn(img))) {
+    int try_lossless = cfg.lossless == NVDR_LOSSLESS_ON || (cfg.lossless && looks_drawn(img));
+    if (cfg.lossless == NVDR_LOSSLESS_ON) {
         uint8_t* l = NULL; size_t llen = 0;
         NvdrHeader lh;
-        if (lossless_encode(img, &l, &llen, &lh) == 0) {
+        if (lossless_encode(img, &l, &llen, &lh, 0) == 0) {
+            if (!x || llen < xlen) { free(x); x = l; xlen = llen; xh = lh; }
+            else free(l);
+        }
+        if (x) {
+            *out_buf = x; *out_len = xlen;
+            if (hdr_out) *hdr_out = xh;
+            return 0;
+        }
+    }
+    /* A directional encode is the dearest thing here. Where the exact
+     * container costs under half the progressive picture's cost (a
+     * screen, a diagram: a palette, or half the pixels the same as the one
+     * to their left; a fifth let iss_station's black sky in, for 25% more
+     * time), it would win over the directional one too, which
+     * is never twice as good: the progressive picture decides, and the
+     * directional one is not coded (doc/NOTEBOOK.md, "Speed: the costed
+     * cuts"). */
+    if (cfg.directional && (x || (try_lossless && looks_drawn_by(img, 2)))) {
+        NvdrConfig pc = cfg;
+        pc.directional = 0;
+        uint8_t* pb = NULL; size_t pl = 0;
+        NvdrHeader ph;
+        if (encode_picture(&pb, &pl, img, &pc, &ph, NULL) == 0) {
+            int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
+            double lambda = cfg.lambda_k * (double)q * q;
+            double jp = 0.5 * container_cost(pb, pl, img, NULL, lambda, CHROMA_AUTO_WEIGHT,
+                                             pb[4] >= NVDR_VERSION_FQ && (pb[29] & 0x80), NULL);
+            free(pb);
+            if (try_lossless) {
+                double b = floor(jp / (lambda * 8.0)) + 1;
+                size_t budget = b < 1 ? 1 : (b > 1e15 ? 0 : (size_t)b);
+                if (x && xlen < budget) budget = xlen;
+                uint8_t* l = NULL; size_t llen = 0;
+                NvdrHeader lh;
+                if (lossless_encode(img, &l, &llen, &lh, budget) == 0) {
+                    if (!x || llen < xlen) { free(x); x = l; xlen = llen; xh = lh; }
+                    else free(l);
+                }
+            }
+            if (x && lambda * 8.0 * (double)xlen < jp) {
+                *out_buf = x; *out_len = xlen;
+                if (hdr_out) *hdr_out = xh;
+                return 0;
+            }
+        }
+    }
+    /* The quadtree's picture first, and its cost; then the lossless
+     * container only as far as it could still be cheaper. Everything it
+     * would have coded past that loses anyway, so the choice is the one
+     * coding it whole made, without coding a photograph whole losslessly
+     * (an eighth of the encode on iss_station, which looks drawn). */
+    int rc = encode_picture(out_buf, out_len, img, &cfg, hdr_out, ctx);
+    if (rc != 0 || (!x && !try_lossless) || cfg.lossless == NVDR_LOSSLESS_ON) { free(x); return rc; }
+    int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
+    double lambda = cfg.lambda_k * (double)q * q;
+    double j = container_cost(*out_buf, *out_len, img, NULL, lambda, CHROMA_AUTO_WEIGHT,
+                              (*out_buf)[4] >= NVDR_VERSION_FQ && ((*out_buf)[29] & 0x80), NULL);
+    if (try_lossless) {
+        /* past this many bytes, lambda * 8 * bytes >= j: kept only below */
+        double b = floor(j / (lambda * 8.0)) + 1;
+        size_t budget = b < 1 ? 1 : (b > 1e15 ? 0 : (size_t)b);
+        if (x && xlen < budget) budget = xlen;   /* and only if smaller than the palette's */
+        uint8_t* l = NULL; size_t llen = 0;
+        NvdrHeader lh;
+        if (lossless_encode(img, &l, &llen, &lh, budget) == 0) {
             if (!x || llen < xlen) { free(x); x = l; xlen = llen; xh = lh; }
             else free(l);
         }
     }
-    if (x && cfg.lossless == NVDR_LOSSLESS_ON) {
-        *out_buf = x; *out_len = xlen;
-        if (hdr_out) *hdr_out = xh;
-        return 0;
-    }
-    int rc = encode_picture(out_buf, out_len, img, &cfg, hdr_out, ctx);
-    if (rc != 0 || !x) { free(x); return rc; }
-    int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
-    double lambda = cfg.lambda_k * (double)q * q;
-    if (lambda * 8.0 * (double)xlen < container_cost(*out_buf, *out_len, img, NULL, lambda, CHROMA_AUTO_WEIGHT,
-                                                     (*out_buf)[4] >= NVDR_VERSION_FQ && ((*out_buf)[29] & 0x80), NULL)) {
+    if (x && lambda * 8.0 * (double)xlen < j) {
         free(*out_buf); *out_buf = x; *out_len = xlen;
         if (hdr_out) *hdr_out = xh;
     } else free(x);

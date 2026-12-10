@@ -133,7 +133,21 @@ typedef struct {
 } NvdrEncoder;
 
 int  nvdr_enc_init(NvdrEncoder* enc, size_t expected_bytes);
-void nvdr_enc_bit(NvdrEncoder* enc, NvdrProb* prob, int bit);
+void nvdr_enc_shift_low(NvdrEncoder* enc);
+/* One bit under its model: inline, as it runs for every bit coded. */
+static inline void nvdr_enc_bit(NvdrEncoder* enc, NvdrProb* prob, int bit) {
+    uint32_t bound = (enc->range >> NVDR_PROB_BITS) * nvdr_prob(*prob);
+    if (!bit) enc->range = bound;
+    else {
+        enc->low += bound;
+        enc->range -= bound;
+    }
+    nvdr_prob_update(prob, bit);
+    while (enc->range < (1u << 24)) {
+        enc->range <<= 8;
+        nvdr_enc_shift_low(enc);
+    }
+}
 void nvdr_enc_direct(NvdrEncoder* enc, uint32_t value, int bit_count);
 void nvdr_enc_tree(NvdrEncoder* enc, NvdrProb* probs, uint32_t value, int bit_count);
 void nvdr_enc_residual(NvdrEncoder* enc, NvdrModels* m, int value,
@@ -153,7 +167,28 @@ typedef struct {
 } NvdrDecoder;
 
 void     nvdr_dec_init(NvdrDecoder* dec, const uint8_t* bytes, size_t size);
-int      nvdr_dec_bit(NvdrDecoder* dec, NvdrProb* prob);
+static inline uint8_t nvdr_dec_next(NvdrDecoder* dec) {
+    if (dec->pos >= dec->size) { dec->overrun = 1; return 0; }
+    return dec->bytes[dec->pos++];
+}
+static inline void nvdr_dec_normalize(NvdrDecoder* dec) {
+    while (dec->range < (1u << 24)) {
+        dec->range <<= 8;
+        dec->code = (dec->code << 8) | nvdr_dec_next(dec);
+    }
+}
+/* One bit under its model, inline; the choice without a branch (a mask
+ * from the comparison), as nvdr_dec_direct() does it. */
+static inline int nvdr_dec_bit(NvdrDecoder* dec, NvdrProb* prob) {
+    uint32_t bound = (dec->range >> NVDR_PROB_BITS) * nvdr_prob(*prob);
+    int bit = dec->code >= bound;
+    uint32_t m = 0u - (uint32_t)bit;
+    dec->code -= bound & m;
+    dec->range = (bound & ~m) | ((dec->range - bound) & m);
+    nvdr_prob_update(prob, bit);
+    nvdr_dec_normalize(dec);
+    return bit;
+}
 uint32_t nvdr_dec_direct(NvdrDecoder* dec, int bit_count);
 uint32_t nvdr_dec_tree(NvdrDecoder* dec, NvdrProb* probs, int bit_count);
 int      nvdr_dec_residual(NvdrDecoder* dec, NvdrModels* m,

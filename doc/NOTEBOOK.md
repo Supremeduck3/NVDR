@@ -3977,6 +3977,117 @@ the ranking favours what PSNR rewards. It is the default now (`effort`
 who want every last decibel should pass. Predicted frames are as
 before.
 
+## Speed: the costed cuts
+
+The second half of the speed review: changes allowed to move the file.
+
+- Forward DCT by its symmetry (fdct_n()): the sums and differences of
+  mirrored inputs, the even rows the half-size DCT of the sums
+  (recursively), the odd rows a product with the odd half of the matrix.
+  Exact in arithmetic, the doubles summed in another order. Directional
+  encode 13% faster; the test pictures came out the same size and PSNR,
+  one of 16 hashed encodes moved in its last bits.
+- --effort 1: 5/4/3/2 directions by size, the screen at 1.15 times the
+  best, other transform types within 3% and never on half leaves. 1.4 to
+  1.7x faster than effort 2, but up to 4 points of SSIMULACRA2 lower on
+  iss_soyuz and iss_aurora: an option only.
+- Chroma auto, directional: the progressive coder's two pictures decide
+  when their costs are 3.5% apart or more. Measured on ten photographs:
+  4:4:4 over 4:2:0 cost 1.041 to 1.090 times where the two coders agreed
+  (4:2:0), 1.022 to 1.025 on the three where the directional coder took
+  4:4:4 and the progressive one 4:2:0. Clear cases: one directional
+  encode instead of two, 2 to 3x faster; close ones as before plus the
+  trial, about 6 to 10% slower.
+- Screens and diagrams, directional: with a palette, or half the pixels
+  the same as their left neighbour, the progressive picture is coded and
+  an exact container costing under half of its cost is kept without a
+  directional encode (a directional picture is never twice as good). A
+  1000x700 screen: 2.5 s -> 0.45 s, the same file. A fifth of the pixels
+  (looks_drawn()) let iss_station in, for 25% more time.
+- Entropy coder inline, the decoder branch-free: the same bits, 1080p
+  decode 93 -> 87 ms on one core; nvdr.wasm 124 -> 139 KB.
+- Lossless copy search on packed pixels: no faster (33 to 100 ms per
+  picture already); left.
+- Web: showRGB writes a 32-bit word per pixel, 31.6 -> 13.0 ms for a
+  1080p frame. Server: ffmpeg's frames as PNG at zlib level 1, the sound
+  cut while the frames are coded.
+- Albums without the fluid context: each photo's own encode in batches
+  of 8 across the cores, the prediction in order. 7 photos 5.2 -> 3.0 s,
+  the same file.
+
+Then the rest of the review, all without changing a file:
+
+- A leaf's references (row above, column left, their [1 2 1]) built once
+  for the 42 modes of the Hadamard screen (dir_refs(), dir_from_refs());
+  search() keeps a node's saved copies in per-thread buffers by size
+  instead of malloc per node. Directional 3 to 6% faster.
+- Below 512x512 the 4:2:0 and 4:4:4 pictures of chroma auto are coded side
+  by side (no slices to spread over the cores). 400x267 directional
+  800 -> 685 ms.
+- palette_build() in one pass; nvdrv_decode --raw (RGB24 to stdout, for
+  ffmpeg -f rawvideo); nvdr_recv writes a preview as soon as the colour
+  layer is whole (1080p at 150 kbps: 0.7 s, the whole at 3.6 s).
+- The JS cross-checks and bench_codecs.mjs: the system's temp folder and
+  fileURLToPath instead of /tmp and URL.pathname (Windows).
+
+Measured and left: Reed-Solomon in JS (0.8 ms to protect a 48 KB file,
+0.6 to rebuild it); P frames coded as PRED and PRED2 side by side (the
+motion search inside each already uses every core, and both touch the
+encoder's per-class contexts). Not done, by choice: decoding several GOPs
+at once, Web Workers per slice, incremental decoding of a stream, other
+image libraries, a shared library for bench.py.
+
+## Speed: a review checked against the profile
+
+An outside review of where the time goes (VELOCIDADE.md, not kept) was
+checked item by item against callgrind and wall clock before anything was
+changed. Every change kept the files and pixels byte for byte (16 hashes:
+three photos in six modes, encoded and decoded), and the regression gate.
+
+Applied:
+
+- Decoder, colour conversion: XYB to sRGB starts its search from 65536
+  buckets instead of 4096. Colour conversion and the ALF run one band of
+  rows per core above 64K pixels.
+- Decoder, texture layers: each slice of layers 1 and 2 already started
+  from the picture's models and read its own bytes; each now gets its own
+  copy of the models and of the buffer for a tile cut short, and the
+  slices run side by side. 1080p, 4 cores: 95 -> 46 ms; 1 core 100 -> 93.
+- Encoder, lossless trial: on a photograph that looks drawn (iss_station
+  does, with its black sky) the lossless container was coded whole, then
+  lost. It now runs after the quadtree's picture, with the bytes past
+  which it cannot win as a budget, and stops there. Same choice.
+- Encoder, ALF fit: statistics gathered in fixed bands of 32 rows added
+  in order, unit errors by unit rows, the class map by rows: every core,
+  the same file on any number of them (and, on every test picture, the
+  same file as before).
+- Encoder, colour conversions (the planes, the fit's full-size colour,
+  the chroma choice's reference): every core.
+- Default encode, 4 cores: 768x512 424 -> 236 ms, 1080p 2012 -> 1265 ms.
+- Video decoder: motion compensation by bands of cell rows, and OBMC
+  predicts only the strip it blends instead of the neighbour's whole cell
+  (the filter reads the reference by position, so the same pixels).
+  16 frames of 720p: 428 -> 324 ms.
+- nvdr_batch finds clashing names by sorting, not every pair; the Node
+  benchmarks import research/addnoise.mjs again.
+
+Measured and left:
+
+- The entropy coder is 2% of a decode and 3.6% of an encode: inlining it
+  is worth at most that.
+- AVX2 copies of forward_tx, leaf_levels, rdoq, satd_leaf and angular
+  (target_clones, the same sums): no faster within the noise. The leaves
+  are small; the loops, not the width, cost.
+- A butterfly forward transform would change the encoder's coefficients
+  in the last bits (doubles summed in another order); the inverse is the
+  normative one and must not change. Not done here.
+- Chroma auto decodes both candidates to measure them; the encoder's own
+  reconstruction lacks the restoration the decoder applies, so reusing it
+  changes the choice.
+- The encode report (three decodes) is what the web page shows as
+  X-Encoder-Report; it stays. package-lock.json no longer exists;
+  archive/ is cited by the notebook, the guide and research/.
+
 ## The same q, the same bytes
 
 Reported: images looked worse since the perceptual tools went in. They

@@ -197,20 +197,51 @@ int nvda_write(const char* path, int count, const char* const* names, const Nvdr
                     fwrite(index, NVDA_ENTRY_SIZE, (size_t)count, f) != (size_t)count)) rc = -1;
     size_t pos = NVDA_HEADER_SIZE + (size_t)count * NVDA_ENTRY_SIZE;
 
+    /* Without the fluid context every photo's own encode (and its decode)
+     * stands alone: a batch of them at once, one per core, ahead of the
+     * loop, which then only predicts, in order. */
+#define NVDA_BATCH 8
+    uint8_t* pre_blob[NVDA_BATCH];
+    size_t pre_len[NVDA_BATCH];
+    NvdrImage pre_shown[NVDA_BATCH];
+    int pre_ok[NVDA_BATCH] = { 0 };
     for (int i = 0; i < count && rc == 0; i++) {
         const NvdrImage* img = &imgs[i];
+        if (!ctx && i % NVDA_BATCH == 0) {
+            int nb = count - i < NVDA_BATCH ? count - i : NVDA_BATCH;
+            #pragma omp parallel for schedule(dynamic, 1)
+            for (int k = 0; k < nb; k++) {
+                pre_ok[k] = 0;
+                memset(&pre_shown[k], 0, sizeof(NvdrImage));
+                if (nvdr_encode_mem_ctx(&pre_blob[k], &pre_len[k], &imgs[i + k], cfg, NULL, NULL) != 0) continue;
+                if (nvdr_decode_mem_ctx(pre_blob[k], pre_len[k], -1, &pre_shown[k], NULL, NULL, NULL) != 0) {
+                    free(pre_blob[k]); continue;
+                }
+                pre_ok[k] = 1;
+            }
+            int bad = 0;
+            for (int k = 0; k < nb; k++) bad |= !pre_ok[k];
+            if (bad) {
+                for (int k = 0; k < nb; k++) if (pre_ok[k]) { free(pre_blob[k]); nvdr_image_free(&pre_shown[k]); }
+                rc = -1; break;
+            }
+        }
         if (ctx) nvdr_context_copy(trial, ctx);
         uint8_t* blob; size_t len;
-        if (nvdr_encode_mem_ctx(&blob, &len, img, cfg, NULL, trial) != 0) { rc = -1; break; }
-        size_t alone = len;
         NvdrImage shown;
-        {
-            NvdrContext* check = ctx ? nvdr_context_new() : NULL;
+        if (!ctx) {
+            int k = i % NVDA_BATCH;
+            blob = pre_blob[k]; len = pre_len[k]; shown = pre_shown[k];
+            pre_ok[k] = 0;   /* this photo's now */
+        } else {
+            if (nvdr_encode_mem_ctx(&blob, &len, img, cfg, NULL, trial) != 0) { rc = -1; break; }
+            NvdrContext* check = nvdr_context_new();
             if (check) nvdr_context_copy(check, ctx);
             int d = nvdr_decode_mem_ctx(blob, len, -1, &shown, NULL, NULL, check);
             nvdr_context_free(check);
             if (d != 0) { free(blob); rc = -1; break; }
         }
+        size_t alone = len;
         int kind = NVDA_KIND_INTRA, ref = 0;
         if (opt.predict) {
             thumb_make(&thumbs[i], img);
@@ -257,6 +288,8 @@ int nvda_write(const char* path, int count, const char* const* names, const Nvdr
         /* Only the window is ever referenced again. */
         if (i - opt.window >= 0) { nvdr_image_free(&shown_all[i - opt.window]); free(thumbs[i - opt.window].p); thumbs[i - opt.window].p = NULL; }
     }
+    for (int k = 0; k < NVDA_BATCH; k++)   /* a batch cut short by an error */
+        if (pre_ok[k]) { free(pre_blob[k]); nvdr_image_free(&pre_shown[k]); }
     if (rc == 0 && (fseek(f, NVDA_HEADER_SIZE, SEEK_SET) != 0 ||
                     fwrite(index, NVDA_ENTRY_SIZE, (size_t)count, f) != (size_t)count)) rc = -1;
     if (fclose(f) != 0) rc = -1;
