@@ -10,12 +10,15 @@
 //
 // Listens for packets, fills in what the parity allows, and for every file
 // writes <out-prefix><id>.nvdr (the bytes that never came as zeros) and
-// <out-prefix><id>.png, the picture decoded around the holes. Files are
+// <out-prefix><id>.png, the picture decoded around the holes. As soon as
+// the colour layer is whole, before the rest has come, it also writes
+// <out-prefix><id>.preview.png: the picture to show while the texture
+// arrives, on a slow link seconds earlier. Files are
 // told apart by sender and by the number in their packets.
 import dgram from 'node:dgram';
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import { reassemble, packetId } from '../web/public/nvdr-fec.js';
+import { reassemble, packetId, classesOf } from '../web/public/nvdr-fec.js';
 import { readFileSync } from 'node:fs';
 import { decode as decodeJs } from '../web/public/nvdr.js';
 import { loadWasmBytes } from '../web/public/nvdr-wasm.js';
@@ -74,6 +77,18 @@ function finish(key) {
                          : `whole (${r.size} bytes)`) + `; ${shown}`);
     if (once) sock.close();
 }
+// The colour layer whole (no hole before layer 1): decoded at once, the
+// texture's holes and all, which the decoder shows as the colours alone.
+function preview(f, r) {
+    const colour = classesOf(r.data)[0];
+    if (!colour || r.holes.some(([a]) => a < colour[1])) return;
+    f.previewed = true;
+    const img = decodeJs(r.data, 0, false, null, false, null, r.holes);
+    if (!img) return;
+    const name = `${prefix}${r.id}.preview.png`;
+    writeFileSync(name, png(img.rgb, img.header.width, img.header.height));
+    console.log(`file ${r.id} from ${f.from}: colour whole after ${((Date.now() - f.t0) / 1000).toFixed(1)} s, ${name}`);
+}
 sock.on('message', (msg, from) => {
     const id = packetId(msg);
     if (id < 0) return;
@@ -87,7 +102,8 @@ sock.on('message', (msg, from) => {
     // the parity: over as soon as it is, else when nothing more comes.
     f.check = setTimeout(() => {
         const r = reassemble(f.packets);
-        if (r && !r.holes.length) finish(key);
+        if (r && !r.holes.length) return finish(key);
+        if (r && !f.previewed) preview(f, r);
     }, 60);
     f.timer = setTimeout(() => finish(key), wait);
 });
