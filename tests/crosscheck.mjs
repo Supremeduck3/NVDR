@@ -9,10 +9,16 @@
  * nvdr_decode --missing, decode()'s `holes`) — and reports the first
  * pixel where they differ. Needs `make` and `make wasm`.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { decode, readHeader, sliceParts } from '../web/public/nvdr.js';
 import { loadWasmBytes } from '../web/public/nvdr-wasm.js';
+const TMP = mkdtempSync(join(tmpdir(), 'nvdr-cc-'));   /* not /tmp: Windows has none */
+process.on('exit', () => rmSync(TMP, { recursive: true, force: true }));
 
 await loadWasmBytes(readFileSync(new URL('../web/public/nvdr.wasm', import.meta.url)));
 
@@ -37,7 +43,7 @@ function readPPM(path) {
     return { width: +fields[1], height: +fields[2], pixels: buf.subarray(at) };
 }
 
-const decoder = new URL('../build/nvdr_decode', import.meta.url).pathname;
+const decoder = fileURLToPath(new URL('../build/nvdr_decode', import.meta.url)) + (process.platform === 'win32' ? '.exe' : '');
 let failures = 0;
 
 function check(label, file, layer, holes = null) {
@@ -45,7 +51,7 @@ function check(label, file, layer, holes = null) {
     let cDecoded = true;
     const missing = holes ? ['--missing', holes.map(([a, b]) => `${a}-${b}`).join(',')] : [];
     try {
-        execFileSync(decoder, [file, '/tmp/cc.ppm', '--layer', String(layer), ...missing], { stdio: 'ignore' });
+        execFileSync(decoder, [file, join(TMP, 'cc.ppm'), '--layer', String(layer), ...missing], { stdio: 'ignore' });
     } catch {
         cDecoded = false;
     }
@@ -61,7 +67,7 @@ function check(label, file, layer, holes = null) {
         }
         return;
     }
-    const ref = readPPM('/tmp/cc.ppm');
+    const ref = readPPM(join(TMP, 'cc.ppm'));
     const got = result.rgb;
     for (let i = 0; i < got.length; i++)
         if (got[i] !== ref.pixels[i]) {
@@ -77,7 +83,7 @@ function check(label, file, layer, holes = null) {
 const size = readFileSync(container).length;
 for (const layer of [0, 1, 2]) check(`whole layer=${layer}`, container, layer);
 for (const pct of [3, 8, 17, 34, 52, 71, 88, 96]) {
-    const cut = `/tmp/cc_${pct}.nvdr`;
+    const cut = `${TMP}/cc_${pct}.nvdr`;
     execFileSync('bash', ['-c', `head -c ${Math.floor(size * pct / 100)} ${container} > ${cut}`]);
     check(`cut ${pct}%`, cut, 2);
     check(`cut ${pct}% layer=1`, cut, 1);
@@ -91,7 +97,7 @@ for (let k = 0; k < 12; k++) {
     const b = Buffer.from(whole);
     for (let j = 0, flips = 1 + Math.floor(rnd() * 4); j < flips; j++)
         b[32 + Math.floor(rnd() * (b.length - 32))] ^= 1 << Math.floor(rnd() * 8);
-    const damaged = `/tmp/cc_damaged_${k}.nvdr`;
+    const damaged = `${TMP}/cc_damaged_${k}.nvdr`;
     writeFileSync(damaged, b);
     check(`damaged ${k}`, damaged, 2);
 }
@@ -107,7 +113,7 @@ for (let k = 0; k < 8 && whole.length > first + 64; k++) {
     }
     holes.sort((x, y) => x[0] - y[0]);
     for (const [a, e] of holes) for (let i = a; i < e; i++) b[i] = Math.floor(rnd() * 256);
-    const holed = `/tmp/cc_holes_${k}.nvdr`;
+    const holed = `${TMP}/cc_holes_${k}.nvdr`;
     writeFileSync(holed, b);
     const label = `holes ${k} (${holes.map(([a, e]) => `${a}-${e}`).join(',')})`;
     check(label, holed, 2, holes);
@@ -115,7 +121,7 @@ for (let k = 0; k < 8 && whole.length > first + 64; k++) {
     for (const [a, e] of holes) b.fill(0, a, e);
     writeFileSync(holed + '0', b);
     const js = decode(new Uint8Array(b), 2, false, null, false, null, holes);
-    const ref = readPPM('/tmp/cc.ppm');
+    const ref = readPPM(join(TMP, 'cc.ppm'));
     if (js && js.rgb.some((v, i) => v !== ref.pixels[i])) {
         console.log(`${label}: the bytes in a hole change the picture`);
         failures++;

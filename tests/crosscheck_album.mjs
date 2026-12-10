@@ -4,6 +4,7 @@
  * several points. The fluid context makes each image depend on the models
  * the one before left, so one wrong model shows up in every image after.
  */
+import { fileURLToPath } from 'node:url';
 import { readFileSync, mkdtempSync, rmSync, readdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,7 @@ await loadWasmBytes(readFileSync(new URL('../web/public/nvdr.wasm', import.meta.
 
 const [, , album] = process.argv;
 if (!album) { console.error('usage: node tests/crosscheck_album.mjs <file.nvda>'); process.exit(2); }
-const tool = new URL('../build/nvdr_album', import.meta.url).pathname;
+const tool = fileURLToPath(new URL('../build/nvdr_album', import.meta.url)) + (process.platform === 'win32' ? '.exe' : '');
 
 function cDecode(file) {
     const dir = mkdtempSync(join(tmpdir(), 'nvda-'));
