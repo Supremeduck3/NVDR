@@ -1660,11 +1660,10 @@ static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* im
     /* A directional picture asks the progressive coder first, some twenty
      * times cheaper: where its two pictures' costs are far apart the
      * directional ones' are too, and only the cheaper mode is coded
-     * directionally. Where they are close the two coders can disagree
-     * (4:4:4 coded directionally and 4:2:0 progressively, at 2.2 to 2.5%
-     * apart on three test pictures, where they agreed from 4.1% on), so
-     * both are coded directionally as before (doc/NOTEBOOK.md, "Speed:
-     * the costed cuts"). */
+     * directionally. Where they are close the two coders disagreed (4:4:4
+     * coded directionally and 4:2:0 progressively, at 2.2 to 2.5% apart on
+     * three test pictures, where they agreed from 4.1% on): see below
+     * (doc/NOTEBOOK.md, "Speed: the costed cuts"). */
     if (cfg.directional && !ctx && !cfg.base) {
         NvdrConfig trial = cfg;
         trial.directional = 0;
@@ -1675,9 +1674,15 @@ static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* im
         if (encode_chroma(&tb, &tl, img, &trial, &th, NULL) != 0) { free(ref); return -1; }
         free(tb);
         double r = chroma_ratio;
-        if (r > 0 && (r > 1.0 + CHROMA_TRUST || r < 1.0)) {
+        if (r > 0) {
+            /* Close (4:4:4 within CHROMA_TRUST of 4:2:0) is where the
+             * directional coder took 4:4:4 on all three pictures measured:
+             * its prediction carries colour detail the progressive coder
+             * pays for. So close means 4:4:4, and the directional picture
+             * is coded once either way (two encodes made the clear cases
+             * 2 to 3x faster and the close ones 26% slower than before). */
             free(ref);
-            cfg.chroma420 = r > 1.0;
+            cfg.chroma420 = r > 1.0 + CHROMA_TRUST;
             return encode_mode(out_buf, out_len, img, &cfg, hdr_out, ctx);
         }
     }

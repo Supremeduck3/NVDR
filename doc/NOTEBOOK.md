@@ -3996,8 +3996,10 @@ The second half of the speed review: changes allowed to move the file.
   4:4:4 over 4:2:0 cost 1.041 to 1.090 times where the two coders agreed
   (4:2:0), 1.022 to 1.025 on the three where the directional coder took
   4:4:4 and the progressive one 4:2:0. Clear cases: one directional
-  encode instead of two, 2 to 3x faster; close ones as before plus the
-  trial, about 6 to 10% slower.
+  encode instead of two, 2 to 3x faster. Close ones first coded both
+  ways as before, plus the trial: 1080p iss_station on four cores went
+  12.0 -> 15.1 s. Since close always meant 4:4:4 directionally, close now
+  goes 4:4:4 at once: 8.2 s, the same file.
 - Screens and diagrams, directional: with a palette, or half the pixels
   the same as their left neighbour, the progressive picture is coded and
   an exact container costing under half of its cost is kept without a
