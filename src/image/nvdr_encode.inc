@@ -1609,6 +1609,7 @@ static int encode_mode(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
  * a directional picture's shortcut; and how far apart they must be to be
  * trusted. */
 static _Thread_local double chroma_ratio;
+#define SMALL_TWO_AT_ONCE (512 * 512)
 #define CHROMA_TRUST 0.035
 
 static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* img,
@@ -1695,16 +1696,37 @@ static int encode_chroma(uint8_t** out_buf, size_t* out_len, const NvdrImage* im
     NvdrConfig c444 = cfg;
     c444.chroma420 = 0;
     int rc = -1;
-    if (encode_mode(&a, &alen, img, &cfg, &ha, ctx) == 0 &&
-        encode_mode(&b, &blen, img, &c444, &hb, other) == 0) {
-        int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
-        double lambda = cfg.lambda_k * (double)q * q;
+    int q = cfg.q < 1 ? 1 : (cfg.q > 4095 ? 4095 : cfg.q);
+    double lambda = cfg.lambda_k * (double)q * q;
+    double wcw = cfg.aq > 0 || cfg.hf_weight > 0 || cfg.fq_luma || cfg.fq_chroma ? CHROMA_AUTO_WEIGHT_EYE
+                                                                             : CHROMA_AUTO_WEIGHT;
+    int ra = -1, rb = -1;
+    double ja = 0, jb = 0;
+    if (!ctx && (size_t)img->width * img->height < SMALL_TWO_AT_ONCE) {
+        /* A small picture's encode barely spreads over the cores (no
+         * slices below 512x512): its two modes side by side instead, each
+         * with its cost. The same two pictures, the same choice. */
+        #pragma omp parallel sections
+        {
+            #pragma omp section
+            {
+                ra = encode_mode(&a, &alen, img, &cfg, &ha, NULL);
+                if (ra == 0) ja = container_cost(a, alen, img, NULL, lambda, wcw, xyb, ref);
+            }
+            #pragma omp section
+            {
+                rb = encode_mode(&b, &blen, img, &c444, &hb, NULL);
+                if (rb == 0) jb = container_cost(b, blen, img, NULL, lambda, wcw, xyb, ref);
+            }
+        }
+    } else if ((ra = encode_mode(&a, &alen, img, &cfg, &ha, ctx)) == 0 &&
+               (rb = encode_mode(&b, &blen, img, &c444, &hb, other)) == 0) {
         if (ctx) nvdr_context_copy(check, start);
-        double wcw = cfg.aq > 0 || cfg.hf_weight > 0 || cfg.fq_luma || cfg.fq_chroma ? CHROMA_AUTO_WEIGHT_EYE
-                                                                                 : CHROMA_AUTO_WEIGHT;
-        double ja = container_cost(a, alen, img, check, lambda, wcw, xyb, ref);
+        ja = container_cost(a, alen, img, check, lambda, wcw, xyb, ref);
         if (ctx) nvdr_context_copy(check, start);
-        double jb = container_cost(b, blen, img, check, lambda, wcw, xyb, ref);
+        jb = container_cost(b, blen, img, check, lambda, wcw, xyb, ref);
+    }
+    if (ra == 0 && rb == 0) {
         chroma_ratio = ja > 0 ? jb / ja : 0;
         if (jb < ja) {
             free(a); a = b; alen = blen; b = NULL; ha = hb;
