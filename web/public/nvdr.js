@@ -375,12 +375,26 @@ function drawFitted(canvas) {
 
 /** Put an RGB buffer on a canvas, with its alpha plane when it has one.
  * The buffers themselves are left alone. */
+// One 32-bit word a pixel where the machine is little-endian (every
+// browser in use): a store instead of four, two to three times faster
+// for a video frame on the main thread.
+const LITTLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 export function showRGB(rgb, width, height, ctx, alpha = null) {
     const image = ctx.createImageData(width, height);
-    const pixels = image.data;
-    for (let i = 0, j = 0, k = 0; i < width * height * 3; i += 3, j += 4, k++) {
-        pixels[j] = rgb[i]; pixels[j + 1] = rgb[i + 1]; pixels[j + 2] = rgb[i + 2];
-        pixels[j + 3] = alpha ? alpha[k] : 255;
+    const pixels = image.data, n = width * height;
+    if (LITTLE) {
+        const out = new Uint32Array(pixels.buffer, pixels.byteOffset, n);
+        if (alpha)
+            for (let i = 0, k = 0; k < n; i += 3, k++)
+                out[k] = (alpha[k] << 24 | rgb[i + 2] << 16 | rgb[i + 1] << 8 | rgb[i]) >>> 0;
+        else
+            for (let i = 0, k = 0; k < n; i += 3, k++)
+                out[k] = (0xff000000 | rgb[i + 2] << 16 | rgb[i + 1] << 8 | rgb[i]) >>> 0;
+    } else {
+        for (let i = 0, j = 0, k = 0; k < n; i += 3, j += 4, k++) {
+            pixels[j] = rgb[i]; pixels[j + 1] = rgb[i + 1]; pixels[j + 2] = rgb[i + 2];
+            pixels[j + 3] = alpha ? alpha[k] : 255;
+        }
     }
     ctx.putImageData(image, 0, 0);
     return image;
