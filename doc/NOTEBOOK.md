@@ -4015,10 +4015,27 @@ The second half of the speed review: changes allowed to move the file.
   of 8 across the cores, the prediction in order. 7 photos 5.2 -> 3.0 s,
   the same file.
 
-Not done: decoding several GOPs of a sequence at once, Web Workers per
-slice in the browser, incremental decoding of a stream as it arrives,
-faster image libraries (libjpeg-turbo, libspng), a shared library for
-bench.py.
+Then the rest of the review, all without changing a file:
+
+- A leaf's references (row above, column left, their [1 2 1]) built once
+  for the 42 modes of the Hadamard screen (dir_refs(), dir_from_refs());
+  search() keeps a node's saved copies in per-thread buffers by size
+  instead of malloc per node. Directional 3 to 6% faster.
+- Below 512x512 the 4:2:0 and 4:4:4 pictures of chroma auto are coded side
+  by side (no slices to spread over the cores). 400x267 directional
+  800 -> 685 ms.
+- palette_build() in one pass; nvdrv_decode --raw (RGB24 to stdout, for
+  ffmpeg -f rawvideo); nvdr_recv writes a preview as soon as the colour
+  layer is whole (1080p at 150 kbps: 0.7 s, the whole at 3.6 s).
+- The JS cross-checks and bench_codecs.mjs: the system's temp folder and
+  fileURLToPath instead of /tmp and URL.pathname (Windows).
+
+Measured and left: Reed-Solomon in JS (0.8 ms to protect a 48 KB file,
+0.6 to rebuild it); P frames coded as PRED and PRED2 side by side (the
+motion search inside each already uses every core, and both touch the
+encoder's per-class contexts). Not done, by choice: decoding several GOPs
+at once, Web Workers per slice, incremental decoding of a stream, other
+image libraries, a shared library for bench.py.
 
 ## Speed: a review checked against the profile
 
